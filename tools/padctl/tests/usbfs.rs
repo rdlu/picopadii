@@ -1,7 +1,7 @@
-//! The usbfs errors as pad-client's transport errors.
+//! The usbfs errors as padii-client's transport errors.
 
-use pad_client::TransportError;
 use padctl::usbfs::transport_error;
+use padii_client::TransportError;
 use std::io;
 
 #[test]

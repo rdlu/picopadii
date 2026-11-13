@@ -9,9 +9,9 @@
 //! task (`host_port.rs`) gives the driver's facts as plain values
 //! ([`Fault`]).
 
-use pad_proto::HostAdoptFailure;
-use pad_proto::host::HostFailure;
-use pad_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
+use padii_proto::HostAdoptFailure;
+use padii_proto::host::HostFailure;
+use padii_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
 
 /// The address that the last session most likely had: the host stack
 /// gives the first free address, and every address is free again before

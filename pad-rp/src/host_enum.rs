@@ -11,7 +11,7 @@
 //! (`wLength` 0x82), `SET_CONFIGURATION`, the configuration again, the
 //! HID report descriptor, string 0 again (`wLength` 0xFF). Strings 1 to 3
 //! follow as the first steps of the Switch handshake
-//! (`pad_identity::switch_pro::host`). No `SET_IDLE`, no `SET_REPORT`
+//! (`padii_identity::switch_pro::host`). No `SET_IDLE`, no `SET_REPORT`
 //! and no `GET_STATUS`.
 //!
 //! Until 2026-11-11 embassy-usb-host's `enumerate` did this part: the

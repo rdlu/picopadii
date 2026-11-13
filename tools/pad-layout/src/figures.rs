@@ -4,14 +4,14 @@
 //! for a function by hand.
 
 use crate::svg::{Figure, Mark, Tint, key_name, unverified_fields};
-use pad_boards::{BOARDS, KeyId, Model};
-use pad_config::{Direction, KeyAction, QuickFn};
 use pad_rp_host_tests::board::MODEL;
 use pad_rp_host_tests::config::{self, Config};
 use pad_rp_host_tests::layer::{self, Ctx, Layer, Open, Which};
 use pad_rp_host_tests::menu;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::{BOARDS, KeyId, Model};
+use padii_config::{Direction, KeyAction, QuickFn};
 
 /// One file of the guide.
 pub struct Output {

@@ -66,9 +66,9 @@
 
 use crate::config::{self, Config, Part};
 use crate::mode::Mode;
-use pad_boards::Model;
-use pad_config::crc::Crc32;
-use pad_config::{
+use padii_boards::Model;
+use padii_config::crc::Crc32;
+use padii_config::{
     MAX_GLOBAL_LEN, MAX_META_LEN, MAX_PROFILE_LEN, Profile, ProfileRecord, Slot, decode_section, encode_section,
 };
 

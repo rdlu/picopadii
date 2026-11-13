@@ -11,12 +11,12 @@
 use crate::mode::Mode;
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use pad_core::{Buttons, Dpad, PinSample, Settings};
-use pad_screen::{MacroInputs, MacroSteps, Presses};
+use padii_core::{Buttons, Dpad, PinSample, Settings};
+use padii_screen::{MacroInputs, MacroSteps, Presses};
 
 /// A profile name, `Copy` for the snapshot: at most 96 bytes of UTF-8
 /// (24 characters, 2026-11-11).
-pub type Name = Text<{ pad_config::PROFILE_NAME_LEN }>;
+pub type Name = Text<{ padii_config::PROFILE_NAME_LEN }>;
 
 /// A short text, `Copy` for the snapshot and the layer's view: at most
 /// `N` bytes of UTF-8.
@@ -57,7 +57,7 @@ impl<const N: usize> Text<N> {
 /// The screen's theme and options, from the global settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ScreenStyle {
-    /// The index in `pad_screen::themes::THEMES` (the setting's theme,
+    /// The index in `padii_screen::themes::THEMES` (the setting's theme,
     /// or the default one when this build does not have it).
     pub theme: u8,
     /// `None`: the theme's own choice.
@@ -128,7 +128,7 @@ pub struct Snapshot {
     pub rumble: (u8, u8),
     /// The player lights from the host (the Switch Pro, subcommand
     /// `0x30`): bits 0–3 on, bits 4–7 flashing
-    /// (`pad_identity::switch_pro::PlayerLights`).
+    /// (`padii_identity::switch_pro::PlayerLights`).
     #[allow(dead_code, reason = "the OLED shows it later (M4 part A)")]
     pub player_lights: u8,
     /// The keyboard LEDs from the host (keyboard mode): bit 0 Num Lock,
@@ -205,7 +205,7 @@ static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Snapshot>> = Mutex::new(
         generation: 0,
         unsaved: false,
         pending_mode: None,
-        led_brightness: pad_config::DEFAULT_LED_BRIGHTNESS,
+        led_brightness: padii_config::DEFAULT_LED_BRIGHTNESS,
         style: ScreenStyle { theme: 0, inverted_bar: None, icons: None },
     },
     host: HostView::NONE,

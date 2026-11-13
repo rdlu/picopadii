@@ -8,13 +8,13 @@
 #[path = "../../src/about.rs"]
 mod about;
 
-use pad_boards::haute42_cosmox::S13;
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::haute42_cosmox::S13;
 
 const THEMES: [&str; 2] = ["modern-b", "tiny8"];
 
@@ -211,7 +211,7 @@ fn the_uptime_and_the_uid_text() {
     assert_eq!(s(249_999), "0:04:09");
     assert_eq!(s(97_200_000), "27:00:00");
     assert_eq!(s(9999 * 3_600_000 + 3_599_999), "9999:59:59");
-    assert_eq!(s(u64::MAX), pad_screen::menu::about::UPTIME_MAX);
+    assert_eq!(s(u64::MAX), padii_screen::menu::about::UPTIME_MAX);
     let uid = about::uid_text(&[0xE6, 0x61, 0x41, 0x03, 0xE7, 0x45, 0x2D, 0x2F]);
     assert_eq!(uid.as_str(), "e6614103e7452d2f", "as `padctl hello` prints `uid`");
 }
@@ -221,7 +221,7 @@ fn the_uptime_and_the_uid_text() {
 #[test]
 fn the_storage_text() {
     let s = |u| about::storage_text(u).as_str().to_owned();
-    let cap = pad_store::CAPACITY as u32;
+    let cap = padii_store::CAPACITY as u32;
     assert_eq!(s(None), "?");
     assert_eq!(s(Some((0, cap))), "0.0/56 KB");
     assert_eq!(s(Some((31_904, cap))), "31.2/56 KB");
@@ -233,7 +233,7 @@ fn the_storage_text() {
 /// stays inside the page's patterns.
 #[test]
 fn the_wake_counter_text() {
-    use pad_screen::menu::about::COUNT_MAX;
+    use padii_screen::menu::about::COUNT_MAX;
     let c = |n| about::count_text(n).as_str().to_owned();
     assert_eq!(c(0), "0");
     assert_eq!(c(999), "999");
@@ -277,7 +277,7 @@ fn the_libraries_match_cargo_lock() {
 /// decimal below 100 KB, else whole; each inside the page's patterns.
 #[test]
 fn the_memory_texts() {
-    use pad_screen::menu::about::{CAPTURE_ARMED, CAPTURE_EMPTY, CAPTURE_RECORDING};
+    use padii_screen::menu::about::{CAPTURE_ARMED, CAPTURE_EMPTY, CAPTURE_RECORDING};
     let k = |u, s| about::kb_text(u, s).as_str().to_owned();
     assert_eq!(k(0, 32 * 1024), "0.0/32 KB");
     assert_eq!(k(19_900, 52_728), "19.4/51 KB");

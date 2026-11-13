@@ -1,4 +1,4 @@
-//! What the lights task gives the composer (`pad-lights`, design §6.5,
+//! What the lights task gives the composer (`padii-lights`, design §6.5,
 //! M3 parts C to E), from the config and the snapshot:
 //!
 //! - [`led_choice`]: the effect and the colours that run, with the
@@ -19,11 +19,11 @@
 //! include this file.
 
 use crate::suspend::Shown;
-use pad_boards::Model;
-use pad_config::{EffectChoice, Global, KeyColours, LedChoice, LedColours, Profile, Rumble, resolve_leds};
-use pad_core::{Action, Buttons, Dpad, PinMap};
-use pad_identity::keyboard::Keymap;
-use pad_lights::{KeySet, MAX_KEYS};
+use padii_boards::Model;
+use padii_config::{EffectChoice, Global, KeyColours, LedChoice, LedColours, Profile, Rumble, resolve_leds};
+use padii_core::{Action, Buttons, Dpad, PinMap};
+use padii_identity::keyboard::Keymap;
+use padii_lights::{KeySet, MAX_KEYS};
 
 /// The OLED menu's LEDs entry is open: the global effect and colours as
 /// chosen there (`None`: from the profile). The lights show them in
@@ -34,7 +34,7 @@ pub struct LedsPreview {
     pub colours: Option<LedColours>,
 }
 
-/// The effect and the colours that run (`pad_config::resolve_leds`),
+/// The effect and the colours that run (`padii_config::resolve_leds`),
 /// with the menu's `preview`.
 pub fn led_choice(
     global: &Global,
@@ -53,17 +53,17 @@ pub fn led_choice(
 
 /// The running profile's own key colours that show (field 17), with the
 /// menu's `preview`: the global "colours for every profile" (or its
-/// preview) hides them (`pad_config::key_colours`).
+/// preview) hides them (`padii_config::key_colours`).
 pub fn key_colours<'a>(global: &Global, preview: Option<LedsPreview>, profile: &'a Profile) -> Option<&'a KeyColours> {
     match preview {
         Some(p) if p.colours.is_some() => None,
         Some(_) => profile.key_colours.as_ref(),
-        None => pad_config::key_colours(global, profile),
+        None => padii_config::key_colours(global, profile),
     }
 }
 
 /// Each model key's GPIO and action in the running pin map, by key index
-/// (the model file's order, as `pad_lights::Layout` has them).
+/// (the model file's order, as `padii_lights::Layout` has them).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct KeyActions {
     len: usize,

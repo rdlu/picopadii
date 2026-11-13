@@ -1,8 +1,8 @@
 //! The candidates and the passive signature, on a sysfs tree written to
 //! a temporary directory.
 
-use pad_client::{Identity, Verdict};
 use padctl::find::*;
+use padii_client::{Identity, Verdict};
 use std::fs;
 use std::path::{Path, PathBuf};
 

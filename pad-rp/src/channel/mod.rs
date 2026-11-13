@@ -63,7 +63,7 @@
 //! A retry is answered from the reply cache and shows nothing again.
 //!
 //! Pure: no hardware types. The host tests include this file and run it
-//! on pad-store's mock flash.
+//! on padii-store's mock flash.
 
 // A request's error is the wire's `Error` (128 bytes, its text and path
 // inline: no allocator).
@@ -110,20 +110,20 @@ use check::check;
 use heapless::Vec;
 use minicbor::Encode;
 use minicbor::encode::write::Cursor;
-use pad_boards::{Board, Model};
-use pad_config::crc::{Crc32, crc32};
-use pad_config::{
+use padii_boards::{Board, Model};
+use padii_config::crc::{Crc32, crc32};
+use padii_config::{
     ImagePart, LedPreset, LedPresetRecord, MAX_LED_PRESETS, MAX_PROFILES, MAX_SECTION_LEN, ModelRecord, Profile,
     ProfileMeta, ProfileMetaRecord, ProfileRecord, SCHEMA_VERSION, SectionId, Slot, WireText, decode_section,
     encode_section, resolve_model,
 };
-use pad_proto::ep0::Ep0Op;
-use pad_proto::error::{Code, Error};
-use pad_proto::frame::{Header, MAX_FRAME_LEN};
-use pad_proto::ignored::{Ignored, ignored_fields};
-use pad_proto::msg::*;
-use pad_proto::session::Admit;
-use pad_proto::{CapSet, InputMode, List, ModelView, Reply, Request, decode_request_frame};
+use padii_proto::ep0::Ep0Op;
+use padii_proto::error::{Code, Error};
+use padii_proto::frame::{Header, MAX_FRAME_LEN};
+use padii_proto::ignored::{Ignored, ignored_fields};
+use padii_proto::msg::*;
+use padii_proto::session::Admit;
+use padii_proto::{CapSet, InputMode, List, ModelView, Reply, Request, decode_request_frame};
 
 /// The most bytes one transaction stages (Hello's `staging_len`): every
 /// profile slot's content at its usual size, or a few at their largest.
@@ -137,18 +137,18 @@ pub const OVERLAY: usize = 16;
 pub const MODEL_DATA_LEN: usize = 1536;
 /// The buffer that [`Service::handle`] writes into: a frame, and room
 /// for a whole section after it (`GetSection` reads it there).
-pub const OUT_LEN: usize = pad_proto::MAX_FRAME_LEN + MODEL_DATA_LEN;
+pub const OUT_LEN: usize = padii_proto::MAX_FRAME_LEN + MODEL_DATA_LEN;
 
 /// The settings storage, as core 1 reaches it: the firmware's goes
-/// through core 0 (`storage.rs`), the host tests' is a pad-store `Store`
+/// through core 0 (`storage.rs`), the host tests' is a padii-store `Store`
 /// on the mock flash.
 #[allow(async_fn_in_trait, reason = "the firmware runs it on one executor: no caller needs a `Send` future")]
 pub trait Storage {
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error>;
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error>;
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error>;
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error>;
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error>;
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error>;
     /// Erases every value and the image region (the factory reset).
-    async fn format(&mut self) -> Result<(), pad_store::Error>;
+    async fn format(&mut self) -> Result<(), padii_store::Error>;
     /// The image region (configuration §7.2.1, 2026-11-06): `slot`'s
     /// `part`, copied into `out`. `None`: no such part.
     async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize>;
@@ -158,8 +158,8 @@ pub trait Storage {
     /// and keeps the others; all empty is a clear. On the flash at once.
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code>;
     /// The settings map's use after the last finished request
-    /// (`pad_store::Store::usage`, 2026-11-10): no flash read.
-    fn usage(&mut self) -> Option<pad_store::Usage>;
+    /// (`padii_store::Store::usage`, 2026-11-10): no flash read.
+    fn usage(&mut self) -> Option<padii_store::Usage>;
     /// The capture log on the flash (2026-11-11): its bytes with its
     /// header, empty when there is none. Read before any await.
     fn capture(&mut self) -> &[u8] {
@@ -206,7 +206,7 @@ pub trait Storage {
         None
     }
     /// The variants area's use and its variant count, with no flash read.
-    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+    fn variant_usage(&mut self) -> Option<(padii_store::Usage, u16)> {
         None
     }
 }
@@ -322,7 +322,7 @@ pub struct Unsaved {
 struct SlotInfo {
     /// The slot holds a profile (slot 0 always: the factory profile).
     present: bool,
-    name: heapless::String<{ pad_config::PROFILE_NAME_LEN }>,
+    name: heapless::String<{ padii_config::PROFILE_NAME_LEN }>,
     enabled: bool,
     hash: u32,
     /// A stored record of the slot is from a newer firmware.
@@ -332,7 +332,7 @@ struct SlotInfo {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct PresetInfo {
     present: bool,
-    name: heapless::String<{ pad_config::NAME_LEN }>,
+    name: heapless::String<{ padii_config::NAME_LEN }>,
     /// The CRC-32 of the section's bytes.
     hash: u32,
     newer: bool,
@@ -387,13 +387,13 @@ pub struct Service {
     /// The record that every macros decode writes (about 1.6 KB): here,
     /// in the service's static, and never on core 1's stack (round M:
     /// the copies of a decode by value overflowed it, design §10.9.1).
-    macros_record: pad_config::MacrosRecord,
+    macros_record: padii_config::MacrosRecord,
     /// The CRC-32 of each slot's labels, screen and splash in the image
     /// region (`None`: no such part).
     image_hashes: [[Option<u32>; 3]; MAX_PROFILES],
     /// The settings map's use (2026-11-10): taken from the storage after
     /// each request, the boot, a save and a revert.
-    storage_use: Option<pad_store::Usage>,
+    storage_use: Option<padii_store::Usage>,
     /// `SetMode { one_boot }`: the mode of the next `Restart`.
     one_boot: Option<InputMode>,
     /// The CRC-32 of each variant that core 1 knows (2026-11-11,
@@ -404,7 +404,7 @@ pub struct Service {
     variant_writes: u32,
     /// The record that every variant decode writes (about 1.8 KB): in the
     /// service's static, never on core 1's stack (design §10.9.1).
-    variant_record: pad_config::VariantRecord,
+    variant_record: padii_config::VariantRecord,
     /// `SelectVariant`'s pick for the running profile; `None`: the
     /// profile's default variant.
     variant_pick: Option<Option<u8>>,
@@ -416,7 +416,7 @@ pub struct Service {
     /// The running profile of the recent list: (the game slot, the slot).
     variant_source: Option<(bool, u8)>,
     /// The variants area's use: taken after each request and each wake.
-    variant_use: Option<pad_proto::VariantUse>,
+    variant_use: Option<padii_proto::VariantUse>,
     tokens: Tokens,
     /// xorshift32 state for the tokens; seeded from the ROSC.
     rng: u32,
@@ -437,19 +437,19 @@ pub struct Service {
     signer: secret::SignerStats,
     /// The host port's record for `HostPort` (2026-11-06).
     #[cfg(feature = "host-port")]
-    host_port: pad_proto::HostPortReply,
+    host_port: padii_proto::HostPortReply,
     /// The host task's side of `HostSend` (2026-11-07). `None`: not set
     /// (`500`).
     #[cfg(feature = "host-port")]
     host_link: Option<&'static dyn HostLink>,
 }
 
-type Fetched = Result<Option<usize>, pad_store::Error>;
+type Fetched = Result<Option<usize>, padii_store::Error>;
 
-fn storage_code(e: pad_store::Error) -> Code {
+fn storage_code(e: padii_store::Error) -> Code {
     match e {
-        pad_store::Error::Full => Code::StorageFull,
-        pad_store::Error::BufferTooSmall(_) | pad_store::Error::Corrupted => Code::ReadFailed,
+        padii_store::Error::Full => Code::StorageFull,
+        padii_store::Error::BufferTooSmall(_) | padii_store::Error::Corrupted => Code::ReadFailed,
         _ => Code::WriteFailed,
     }
 }
@@ -507,13 +507,13 @@ impl Service {
             game_images: GameImages::new(),
             game_macros: Vec::new(),
             macros_hashes: [None; MAX_PROFILES],
-            macros_record: pad_config::MacrosRecord::new(),
+            macros_record: padii_config::MacrosRecord::new(),
             image_hashes: [[None; 3]; MAX_PROFILES],
             storage_use: None,
             one_boot: None,
             variant_hashes: variants::Hashes::new(),
             variant_writes: 0,
-            variant_record: pad_config::VariantRecord::new(),
+            variant_record: padii_config::VariantRecord::new(),
             variant_pick: None,
             variant_recent: [None; 2],
             variant_last: None,
@@ -536,7 +536,7 @@ impl Service {
                 longest_us: None,
             },
             #[cfg(feature = "host-port")]
-            host_port: pad_proto::HostPortReply::new(),
+            host_port: padii_proto::HostPortReply::new(),
             #[cfg(feature = "host-port")]
             host_link: None,
         }
@@ -552,7 +552,7 @@ impl Service {
     /// The host port's record that `HostPort` answers with: the firmware
     /// copies it before each serve.
     #[cfg(feature = "host-port")]
-    pub fn set_host_port(&mut self, record: &pad_proto::HostPortReply) {
+    pub fn set_host_port(&mut self, record: &padii_proto::HostPortReply) {
         self.host_port.clone_from(record);
     }
 
@@ -643,7 +643,7 @@ fn reply_frame(config_gen: u32, header: Header, r: Result<Reply2, Error>, out: &
             // As a section's part: out of `out` first.
             let mut part = [0u8; CHUNK_LEN];
             part[..n].copy_from_slice(&out[start..start + n]);
-            let data = pad_proto::CaptureData { total, offset, bytes: &part[..n], armed, recording };
+            let data = padii_proto::CaptureData { total, offset, bytes: &part[..n], armed, recording };
             h.len = Reply::GetCapture(data).to_frame(header, out).unwrap_or(0);
         }
         Ok(Reply2::Section(sec, offset, total, crc, start, n)) => {
@@ -738,11 +738,11 @@ impl Service {
                     // Owner, 2026-10-28: learn mode as the default would
                     // start every boot with no channel and no Fn layer.
                     // The same error as a global record with it.
-                    let e = pad_config::ConfigError {
+                    let e = padii_config::ConfigError {
                         section: SectionId::Global,
                         field: "default_mode",
                         key: None,
-                        kind: pad_config::ErrorKind::LearnAtPlugIn,
+                        kind: padii_config::ErrorKind::LearnAtPlugIn,
                     };
                     return Err(Error::from_config(&e));
                 }
@@ -862,7 +862,7 @@ impl Service {
         }
     }
 
-    fn encode<R: pad_config::Record>(&self, rec: &R, buf: &mut [u8]) -> Result<usize, Error> {
+    fn encode<R: padii_config::Record>(&self, rec: &R, buf: &mut [u8]) -> Result<usize, Error> {
         encode_section(rec, buf).map_err(|e| Error::from_codec(&e))
     }
 }
@@ -870,7 +870,7 @@ impl Service {
 /// A `GetCapture`: the part from `offset` goes into `out` after the room
 /// of a frame, as a section's part.
 fn get_capture<S: Storage>(storage: &mut S, offset: u32, out: &mut [u8]) -> Result<Reply2, Error> {
-    const AT: usize = pad_proto::MAX_FRAME_LEN;
+    const AT: usize = padii_proto::MAX_FRAME_LEN;
     let log = storage.capture();
     let off = usize::try_from(offset).map_err(|_| Error::with_text(Code::BadOffset))?;
     if off > log.len() {
@@ -895,19 +895,19 @@ enum Reply2 {
     /// of this boot's capture that is not saved yet.
     Capture(u32, u32, usize, usize, bool, Option<u32>),
     /// A `VariantList` (2026-11-11).
-    Variants(pad_proto::VariantList),
+    Variants(padii_proto::VariantList),
     /// A `SecretStatusReply` (2026-11-04).
     #[cfg(feature = "xsm3")]
-    Secret(pad_proto::SecretStatusReply),
+    Secret(padii_proto::SecretStatusReply),
     /// The host port's replies (2026-11-06, host_send.rs).
     #[cfg(feature = "host-port")]
-    HostPort(pad_proto::HostPortReply),
+    HostPort(padii_proto::HostPortReply),
     #[cfg(feature = "host-port")]
-    HostSend(pad_proto::HostSendReply),
+    HostSend(padii_proto::HostSendReply),
     #[cfg(feature = "host-port")]
-    HostControl(pad_proto::HostControlReply),
+    HostControl(padii_proto::HostControlReply),
     #[cfg(feature = "host-port")]
-    HostSwitch(pad_proto::HostSwitchReply),
+    HostSwitch(padii_proto::HostSwitchReply),
     #[cfg(feature = "host-port")]
-    RelayDelay(pad_proto::RelayDelayReply),
+    RelayDelay(padii_proto::RelayDelayReply),
 }

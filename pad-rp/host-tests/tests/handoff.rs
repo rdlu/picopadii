@@ -2,16 +2,16 @@
 //! that a watchdog reset keeps, and the boot that uses it. The game slot
 //! through the channel's boot: `game_restart.rs`.
 
-#[path = "../../../crates/pad-store/tests/common/mod.rs"]
+#[path = "../../../crates/padii-store/tests/common/mod.rs"]
 mod mock;
 
 use mock::{MockFlash, block_on};
-use pad_config::*;
-use pad_core::SocdMode;
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::{self, Config};
 use pad_rp_host_tests::handoff::{self, Handoff, LEN};
 use pad_rp_host_tests::mode::Mode;
+use padii_config::*;
+use padii_core::SocdMode;
 
 fn record(cfg: &Config, h: Handoff) -> [u8; LEN] {
     with_game(cfg, None, h)
@@ -26,7 +26,7 @@ fn with_game(cfg: &Config, game: Option<&Profile>, h: Handoff) -> [u8; LEN] {
 /// The record's CRC, computed here as the layout says: bytes 0–15, then
 /// the variant pick and the data from byte 20 to `end`.
 fn seal(rec: &mut [u8; LEN], end: usize) {
-    let mut c = pad_config::crc::Crc32::new();
+    let mut c = padii_config::crc::Crc32::new();
     c.update(&rec[0..16]);
     c.update(&rec[20..end]);
     rec[16..20].copy_from_slice(&c.finish().to_le_bytes());

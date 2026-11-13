@@ -28,8 +28,8 @@ use embassy_rp::Peri;
 use embassy_rp::adc::{self, Blocking};
 use embassy_rp::pac;
 use embassy_rp::peripherals::ADC;
-use pad_core::analog::combine;
-use pad_core::{DpadMode, Frame};
+use padii_core::analog::combine;
+use padii_core::{DpadMode, Frame};
 
 /// The burst of the board's sticks.
 const PLAN: Plan = Plan::of(board::STICKS);

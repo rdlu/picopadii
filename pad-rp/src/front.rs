@@ -29,14 +29,14 @@
 //!
 //! Pure: no hardware types. The host tests include this file.
 
-use pad_config::crc::crc32;
-use pad_proto::choices;
-use pad_proto::envelope::id;
-use pad_proto::ep0::{Ep0Op, Setup};
-use pad_proto::error::Code;
-use pad_proto::frame::{FLAG_REPLY, HEADER_LEN, Header, MAX_FRAME_LEN, split};
-use pad_proto::msg::{ListChoices, MAX_CHOICES};
-use pad_proto::session::{Admit, Collect, Session};
+use padii_config::crc::crc32;
+use padii_proto::choices;
+use padii_proto::envelope::id;
+use padii_proto::ep0::{Ep0Op, Setup};
+use padii_proto::error::Code;
+use padii_proto::frame::{FLAG_REPLY, HEADER_LEN, Header, MAX_FRAME_LEN, split};
+use padii_proto::msg::{ListChoices, MAX_CHOICES};
+use padii_proto::session::{Admit, Collect, Session};
 
 /// Events the ring keeps (design §8.10: at least 64, about 1 s of fast
 /// play).
@@ -46,10 +46,10 @@ pub const EVENTS: usize = 64;
 pub const EVENT_BYTES: usize = 32;
 /// The longest encoded profile entry (`{slot, 16-byte name, enabled,
 /// hash}` and the three image hashes: 47 bytes) or preset entry
-/// (pad-proto's `MAX_ENTRY_LEN`, a test there).
-pub const ENTRY_BYTES: usize = pad_proto::MAX_ENTRY_LEN;
-/// The most events in one batch (pad-proto's `MAX_EVENTS`).
-pub const BATCH: usize = pad_proto::MAX_EVENTS;
+/// (padii-proto's `MAX_ENTRY_LEN`, a test there).
+pub const ENTRY_BYTES: usize = padii_proto::MAX_ENTRY_LEN;
+/// The most events in one batch (padii-proto's `MAX_EVENTS`).
+pub const BATCH: usize = padii_proto::MAX_EVENTS;
 
 /// The transport a request came on: its reply goes back on it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,12 +136,12 @@ pub struct StatusFields {
     pub game_hashes: [Option<u32>; 4],
     /// The storage's use (2026-11-10): `Status` field 18. `None`: not
     /// known.
-    pub storage: Option<pad_proto::StorageUse>,
+    pub storage: Option<padii_proto::StorageUse>,
     /// The active variant, its CRC-32 and the variants area's use
     /// (2026-11-11): `Status` fields 19 to 21.
     pub variant: Option<u8>,
     pub variant_hash: Option<u32>,
-    pub variants: Option<pad_proto::VariantUse>,
+    pub variants: Option<padii_proto::VariantUse>,
 }
 
 /// One pre-encoded list entry (a `ProfileEntry` or a `LedPresetEntry`),
@@ -239,9 +239,9 @@ pub struct Now {
     pub uptime_ms: u64,
     /// The debounced pins (GPIO bits).
     pub pins: u32,
-    /// pad-core `Buttons` bits: the bit is pad-config's `Button` code.
+    /// padii-core `Buttons` bits: the bit is padii-config's `Button` code.
     pub buttons: u32,
-    /// pad-core `Dpad` bits: the bit is pad-config's `Direction` code.
+    /// padii-core `Dpad` bits: the bit is padii-config's `Direction` code.
     pub dpad: u8,
 }
 
@@ -308,7 +308,7 @@ impl Default for Front {
 
 /// `bRequest` of the MS OS 2.0 descriptor request is not the channel's:
 /// the handler answers it from the identity's data.
-const _: () = assert!(pad_proto::usb::MS_OS_20_VENDOR_CODE != pad_proto::usb::REQUEST);
+const _: () = assert!(padii_proto::usb::MS_OS_20_VENDOR_CODE != padii_proto::usb::REQUEST);
 
 impl Front {
     pub const fn new() -> Self {
@@ -794,7 +794,7 @@ fn header_frame(h: Header, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
     HEADER_LEN
 }
 
-/// `[0, {0: code}]`: pad-proto's `Error::new(code)`.
+/// `[0, {0: code}]`: padii-proto's `Error::new(code)`.
 pub fn error_frame(h: Header, code: Code, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
     let mut w = Cbor::frame(h, out);
     w.raw(&[0x82, id::ERROR]).map(1).uint(0).uint(code as u64);
@@ -829,7 +829,7 @@ fn list_frame(h: Header, msg: u8, entries: &[Entry; 16], first: u8, out: &mut [u
     w.end()
 }
 
-/// A `ChoiceList` (2026-10-29): pad-proto's `choices::list`, written
+/// A `ChoiceList` (2026-10-29): padii-proto's `choices::list`, written
 /// with [`Cbor`] (the USB side has no minicbor). The same bytes as the
 /// encoder (a host test).
 pub fn choices_frame(h: Header, l: ListChoices, out: &mut [u8; MAX_FRAME_LEN]) -> usize {
@@ -864,11 +864,11 @@ pub fn choices_frame(h: Header, l: ListChoices, out: &mut [u8; MAX_FRAME_LEN]) -
     w.end()
 }
 
-/// The text of a name from pad-config's tables (each fits: a test).
-fn wire_str(t: &pad_proto::Name) -> &str {
+/// The text of a name from padii-config's tables (each fits: a test).
+fn wire_str(t: &padii_proto::Name) -> &str {
     match t {
-        pad_config::WireText::Ok(s) => s.as_str(),
-        pad_config::WireText::TooLong(_) => "",
+        padii_config::WireText::Ok(s) => s.as_str(),
+        padii_config::WireText::TooLong(_) => "",
     }
 }
 

@@ -7,13 +7,13 @@ use crate::channel::{self, Channel};
 use crate::endpoints::{endpoint_descriptors, patch_config, plan};
 use crate::ep0::{Ep0, FeatureIn, Reply, Setup, VendorIn};
 use crate::raw::{self, RawGadget, event};
-use pad_core::{Frame, PinSample};
-use pad_identity::switch_pro::{self, SwitchPro};
-use pad_identity::{
+use pad_rp_host_tests::mode::Mode;
+use padii_core::{Frame, PinSample};
+use padii_identity::switch_pro::{self, SwitchPro};
+use padii_identity::{
     Descriptors, Endpoint, Feedback, hid, hid_gamepad, hori, keyboard, learn, ps3, xinput, xinput_plus,
 };
-use pad_proto::frame::{Assembled, Packets, Reassembler};
-use pad_rp_host_tests::mode::Mode;
+use padii_proto::frame::{Assembled, Packets, Reassembler};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -324,7 +324,7 @@ fn channel_ep0(g: &RawGadget, c: &Channel, s: &Setup) -> Option<io::Result<()>> 
         index: s.index,
         length: s.length,
     };
-    pad_proto::ep0::Ep0Op::parse(&setup)?;
+    padii_proto::ep0::Ep0Op::parse(&setup)?;
     if s.request_type & 0x80 != 0 {
         let reply = c.control_in(&setup)?;
         return Some(if reply.is_empty() { ack(g, s) } else { g.ep0_write(&reply, s.length).map(drop) });

@@ -1,6 +1,6 @@
 [package]
 name = "vpad"
-description = "The virtual pad: a pad-identity identity as a real USB device on Linux, through raw_gadget and dummy_hcd."
+description = "The virtual pad: a padii-identity identity as a real USB device on Linux, through raw_gadget and dummy_hcd."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,28 +9,28 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-pad-core.workspace = true
-pad-identity.workspace = true
+padii-core.workspace = true
+padii-identity.workspace = true
 libc.workspace = true
 # The control channel (M2 part C): the firmware's own channel code, on a
 # RAM store.
 pad-rp-host-tests = { path = "../../pad-rp/host-tests" }
-pad-proto = { path = "../../crates/pad-proto" }
-pad-store = { path = "../../crates/pad-store" }
+padii-proto = { path = "../../crates/padii-proto" }
+padii-store = { path = "../../crates/padii-store" }
 embedded-storage-async = "0.4.1"
 embassy-futures = "0.1.2"
 # The pad's keys and the Fn key's layers (src/pad.rs): the model's keys,
 # the config's limits, the theme IDs of the firmware's build (its
 # default features).
-pad-boards.workspace = true
-pad-config.workspace = true
-pad-screen = { path = "../../crates/pad-screen" }
+padii-boards.workspace = true
+padii-config.workspace = true
+padii-screen = { path = "../../crates/padii-screen" }
 
 # The learn test reads the learn identity through the wizard's reader.
 [dev-dependencies]
-pad-learn.workspace = true
+padii-learn.workspace = true
 # The config backup and restore against the firmware's channel code.
-pad-client.workspace = true
+padii-client.workspace = true
 
 [lints]
 workspace = true

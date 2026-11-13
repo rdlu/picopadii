@@ -2,7 +2,7 @@ MEMORY {
     BOOT2 : ORIGIN = 0x10000000, LENGTH = 0x100
     /* The image ends below the variants area. */
     FLASH : ORIGIN = 0x10000100, LENGTH = 2048K - 0x100 - 64K - 64K - 32K - 128K
-    /* The variants area (src/storage.rs, crates/pad-store, 2026-11-11;
+    /* The variants area (src/storage.rs, crates/padii-store, 2026-11-11;
        configuration §7.1.2): the named macro sets, right below the
        capture log. Nothing links here, so a UF2 never writes it;
        build.rs checks it against storage::VARIANT_REGION. */
@@ -18,10 +18,10 @@ MEMORY {
        so a UF2 never writes it; build.rs checks it against
        image_sector::region. */
     IMAGES : ORIGIN = 0x101E0000, LENGTH = 64K
-    /* The settings storage (src/storage.rs, crates/pad-store): the last
+    /* The settings storage (src/storage.rs, crates/padii-store): the last
        64 KB of the 2 MB flash. It covers the GP2040-CE config at
        0x101F8000, which the first boot formats (configuration §7.3).
-       Nothing links here; build.rs checks it against pad-store. */
+       Nothing links here; build.rs checks it against padii-store. */
     STORAGE : ORIGIN = 0x101F0000, LENGTH = 64K
     RAM   : ORIGIN = 0x20000000, LENGTH = 256K
     /* The crash record (src/crash.rs), at the start of SRAM4. The stack
@@ -74,16 +74,16 @@ SECTIONS {
         *(.text._R*6pad_rp4mode*4Mode6encode*)
         *(.text._R*6pad_rp7measure3imp*6Timing*)
         *(.text._R*6pad_rp7capture6driver*EndpointIn*5write*)
-        *(.text._R*8pad_core8pipeline*)
-        *(.text._R*8pad_core5merge*)
-        *(.text._R*8pad_core6macros*)
-        *(.text._R*8pad_core7latency*)
+        *(.text._R*10padii_core8pipeline*)
+        *(.text._R*10padii_core5merge*)
+        *(.text._R*10padii_core6macros*)
+        *(.text._R*10padii_core7latency*)
         /* Core 0's Switch Pro identity and the relay's handoff; core 1's
            Switch host decode. */
-        *(.text._R*12pad_identity10switch_pro*)
-        *(.text._R*12pad_identity3hid3hat*)
-        *(.text._R*12pad_identity11switch2_pro12encode_state*)
-        *(.text._R*9pad_proto11relay_delay*6Delays6record*)
+        *(.text._R*14padii_identity10switch_pro*)
+        *(.text._R*14padii_identity3hid3hat*)
+        *(.text._R*14padii_identity11switch2_pro12encode_state*)
+        *(.text._R*11padii_proto11relay_delay*6Delays6record*)
         *(.text._R*6pad_rp10switch_pro*)
         *(.text._R*6pad_rp5relay*)
         /* The merge's handoff (2026-11-13): core 0's read, core 1's write. */
@@ -126,8 +126,8 @@ SECTIONS {
            functions it calls. Not the task's poll (the config apply, the
            waits). */
         *(.text._R*6pad_rp6lights*5State5frame*)
-        *(.text._R*10pad_lights6colour*)
-        *(.text._R*10pad_lights6motion*)
+        *(.text._R*12padii_lights6colour*)
+        *(.text._R*12padii_lights6motion*)
         *(.text._R*6pad_rp8snapshot4read*)
         /* The memory copies, the divisions (the RP2040 has no divide
            instruction), the 64-bit shifts and products. */

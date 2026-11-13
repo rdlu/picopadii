@@ -1,7 +1,7 @@
 //! Core 1: the added controller on the OLED (M6 part 3 step 2b, owner
 //! 2026-11-08; design §6.8.9): the relay screen and the menu's Controller
 //! pages, from the snapshot's [`HostView`]. The sidebar mark and the
-//! banners come from `host_view.rs` (pure); the drawing is pad-screen's.
+//! banners come from `host_view.rs` (pure); the drawing is padii-screen's.
 
 use crate::host_view::{self, HostBanner, HostView, MODES, SHAPE};
 use crate::layer::Message;
@@ -9,10 +9,10 @@ use crate::menu::{self, CONTROLLER, ControllerLine, MenuPage};
 use crate::zen::Calm;
 use core::convert::Infallible;
 use core::fmt::Write as _;
-use pad_config::{AddedSettings, AddedSticks};
-use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR, WARN_BAR};
-use pad_screen::menu::controller::{BATTERY, FIRMWARE, OFF, ON, PRODUCT, RATE_LABEL, STATE, STICKS_VALUES};
-use pad_screen::{FrameBuffer, InfoRow, Item, MainScreen, Part, RelayView, Row, StrBuf, Theme, Title};
+use padii_config::{AddedSettings, AddedSticks};
+use padii_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR, WARN_BAR};
+use padii_screen::menu::controller::{BATTERY, FIRMWARE, OFF, ON, PRODUCT, RATE_LABEL, STATE, STICKS_VALUES};
+use padii_screen::{FrameBuffer, InfoRow, Item, MainScreen, Part, RelayView, Row, StrBuf, Theme, Title};
 
 /// A banner on the screen: a layer's message, or the host port's. A
 /// layer's message comes first: it answers a key the user just pressed.
@@ -36,19 +36,19 @@ impl Shown {
     ) {
         match self {
             Shown::Layer(Message::Variant(Some(id))) if variant.0 == Some(id) && !variant.1.is_empty() => {
-                let _ = pad_screen::draw_banner(fb, theme, "Variant", pad_screen::banner_cut(theme, variant.1));
+                let _ = padii_screen::draw_banner(fb, theme, "Variant", padii_screen::banner_cut(theme, variant.1));
             }
             Shown::Layer(m) => {
                 let (title, value) = m.text();
                 // The dim warning before a brightness below 20 % (owner,
                 // 2026-10-29), not in zen.
                 let mark = m.warns(calm).then_some(&WARN_BAR);
-                let _ = pad_screen::draw_banner_marked(fb, theme, title, &value, mark);
+                let _ = padii_screen::draw_banner_marked(fb, theme, title, &value, mark);
             }
             Shown::Host(b) => {
                 let (title, value) = b.text(host.product());
-                let title = pad_screen::banner_title(theme, title);
-                let _ = pad_screen::draw_banner_marked(fb, theme, title, value, Some(&PAD_LINK_BAR));
+                let title = padii_screen::banner_title(theme, title);
+                let _ = padii_screen::draw_banner_marked(fb, theme, title, value, Some(&PAD_LINK_BAR));
             }
         }
     }
@@ -75,7 +75,7 @@ pub(super) fn draw_relay(
         unsaved,
         note: capture.or(host_view::relay_note(host.state)),
     };
-    // pad-screen's tests check that it fits in every theme.
+    // padii-screen's tests check that it fits in every theme.
     let _ = screen.draw_relay(fb, &view);
 }
 
@@ -108,18 +108,26 @@ pub(super) fn draw_page(
                 Item { icon, label: l.label(), value }
             });
             // A long state hides every value in some themes: it goes, so
-            // the merge's values show (pad-screen's tests).
-            if !pad_screen::menu::list_layout(theme, &items).values {
+            // the merge's values show (padii-screen's tests).
+            if !padii_screen::menu::list_layout(theme, &items).values {
                 items[1].value = "";
             }
             let top = usize::from(menu::controller_top(at));
-            pad_screen::draw_titled_menu_list(fb, theme, title("Controller"), &items, usize::from(at), top)
+            padii_screen::draw_titled_menu_list(fb, theme, title("Controller"), &items, usize::from(at), top)
         }
         MenuPage::ControllerMode { at } => {
             let rows =
                 MODES.map(|a| Row { text: host_view::mode_label(a), font: None, tag: "", checked: a == host.added });
             let note = [Part::Text(menu::MODE_NOTE)];
-            pad_screen::draw_list_page(fb, theme, title(ControllerLine::Mode.label()), &rows, usize::from(at), 0, &note)
+            padii_screen::draw_list_page(
+                fb,
+                theme,
+                title(ControllerLine::Mode.label()),
+                &rows,
+                usize::from(at),
+                0,
+                &note,
+            )
         }
         MenuPage::ControllerDevice => {
             let (firmware, rate) = (host_view::firmware_text(host.firmware), host_view::report_rate_text(host.rate));
@@ -131,12 +139,12 @@ pub(super) fn draw_page(
                 InfoRow { label: FIRMWARE, value: &firmware },
                 InfoRow { label: RATE_LABEL, value: &rate },
             ];
-            pad_screen::draw_info_page(fb, theme, title(ControllerLine::Device.label()), &rows, &[])
+            padii_screen::draw_info_page(fb, theme, title(ControllerLine::Device.label()), &rows, &[])
         }
         MenuPage::ControllerTest => {
             let footer = [Part::Text("A rumble "), Part::Dot, Part::Text(" Back")];
             let t = title(ControllerLine::Test.label());
-            pad_screen::draw_test_page(fb, theme, t, SHAPE, host.live.as_ref(), &footer)
+            padii_screen::draw_test_page(fb, theme, t, SHAPE, host.live.as_ref(), &footer)
         }
         MenuPage::List
         | MenuPage::Profiles { .. }

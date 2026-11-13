@@ -11,7 +11,7 @@ impl Service {
     /// each LED preset).
     ///
     /// A key that the store does not have costs a scan of the whole map
-    /// (pad-store's cache only knows where the stored keys are), and on
+    /// (padii-store's cache only knows where the stored keys are), and on
     /// core 0 each read of the scan waits for an input pass (`storage.rs`):
     /// on a well-used store, a few hundred ms per empty slot (round 16b).
     /// Only the boot builds the whole index; every change refreshes the

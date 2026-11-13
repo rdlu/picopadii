@@ -3,9 +3,9 @@
 //! configuration buffer, its reports go out on IN 1, and the encoder of
 //! each mode is the identity's.
 
-use pad_core::{Buttons, Dpad, Frame, PinSample};
-use pad_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput};
 use pad_rp_host_tests::mode::{CONFIG_DESC_LEN, CONTROL_BUF_LEN, MAX_REPORT, Mode};
+use padii_core::{Buttons, Dpad, Frame, PinSample};
+use padii_identity::{Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput};
 
 /// Every set of descriptors a build can serve: the eight modes, and the
 /// two smaller XInput sets of the descriptor test features.
@@ -40,7 +40,7 @@ fn the_channel_fits_and_is_where_it_should_be() {
         let mut bos = [0u8; 64];
         assert!(d.write_bos(&mut bos).is_some(), "{mode:?}");
     }
-    const { assert!(pad_proto::MAX_FRAME_LEN <= CONTROL_BUF_LEN) };
+    const { assert!(padii_proto::MAX_FRAME_LEN <= CONTROL_BUF_LEN) };
 }
 
 /// The string descriptor length of `s`: bLength, bDescriptorType, UTF-16.
@@ -86,8 +86,8 @@ fn every_handler_reply_fits_the_control_buffer() {
     }
     let caps = [xinput::capabilities(1, 0x0100, 0), xinput::capabilities(1, 0, 0)];
     assert!(caps.iter().all(|c| c.unwrap().len() <= CONTROL_BUF_LEN));
-    const { assert!(pad_core::crash::RECORD_LEN <= CONTROL_BUF_LEN) };
-    const { assert!(pad_core::latency::PAGE_LEN <= CONTROL_BUF_LEN) };
+    const { assert!(padii_core::crash::RECORD_LEN <= CONTROL_BUF_LEN) };
+    const { assert!(padii_core::latency::PAGE_LEN <= CONTROL_BUF_LEN) };
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn mode_names_are_short_and_distinct() {
 fn report_descriptors_match_the_hid_descriptors() {
     for mode in Mode::ALL {
         let iface = &mode.descriptors().interfaces[0];
-        let hid = iface.class_descriptors.iter().find(|(k, _)| *k == pad_identity::hid::DT_HID);
+        let hid = iface.class_descriptors.iter().find(|(k, _)| *k == padii_identity::hid::DT_HID);
         match (mode.report_descriptor(), hid) {
             (None, _) => assert!(matches!(mode, Mode::XInput | Mode::XInputPlus), "{mode:?}"),
             (Some(rd), Some((_, body))) => {
@@ -268,7 +268,7 @@ fn the_active_mode_round_trips() {
 /// the keys in learn mode (no platform).
 #[test]
 fn the_screen_names_and_labels_of_each_mode() {
-    use pad_boards::Platform;
+    use padii_boards::Platform;
     let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
     assert_eq!(names, ["Xbox", "HID", "Kbd", "Switch", "Learn", "SwPro", "XIn++", "Sw2Pro", "PS3"]);
     for mode in Mode::ALL {
@@ -288,10 +288,10 @@ fn the_screen_names_and_labels_of_each_mode() {
 /// game mode sends the report of no key at all.
 #[test]
 fn a_mapped_grip_button_reaches_only_the_switch_2_pro() {
-    use pad_config::{Button, KeyAction, factory_default};
-    use pad_core::Pipeline;
     use pad_rp_host_tests::board::{self, MODEL, keys};
     use pad_rp_host_tests::profile;
+    use padii_config::{Button, KeyAction, factory_default};
+    use padii_core::Pipeline;
 
     let mut p = factory_default(&MODEL);
     p.map.set(keys::A2, KeyAction::Button(Button::Gripl)).unwrap();

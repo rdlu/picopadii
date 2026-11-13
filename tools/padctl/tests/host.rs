@@ -1,12 +1,12 @@
-//! `padctl host`: the host port's record as text, from pad-proto's golden
+//! `padctl host`: the host port's record as text, from padii-proto's golden
 //! replies (`25-host-port*.rep.cbor`, `26-host-send*.rep.cbor`,
 //! `27-host-control*.rep.cbor`).
 
-use pad_proto::{Incoming, Reply, decode_reply_frame, frame::Header};
 use padctl::host::{ControlArgs, changes, control_lines, event_line, parse_control, parse_hex, send_line, show};
+use padii_proto::{Incoming, Reply, decode_reply_frame, frame::Header};
 
 fn reply(name: &str) -> Reply<'static> {
-    let path = format!("{}/../../crates/pad-proto/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../crates/padii-proto/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let msg = std::fs::read(path).unwrap();
     let mut frame = Header::reply(0, 0).to_bytes().to_vec();
     frame.extend_from_slice(&msg);
@@ -17,7 +17,7 @@ fn reply(name: &str) -> Reply<'static> {
     }
 }
 
-fn golden(name: &str) -> pad_proto::HostPortReply {
+fn golden(name: &str) -> padii_proto::HostPortReply {
     let Reply::HostPort(r) = reply(name) else { panic!("{name} is not a HostPort reply") };
     r
 }
@@ -59,8 +59,8 @@ fn send_replies() {
     let Reply::HostSend(r) = reply("26-host-send-no-device.rep.cbor") else { panic!() };
     assert_eq!(send_line(&r), "    1.200 s send: no-device");
     // The long-packet fix (2026-11-07): each kind of try apart.
-    let r = pad_proto::host::HostSendReply {
-        result: Some(pad_proto::host::HostSendResult::NoAnswer),
+    let r = padii_proto::host::HostSendReply {
+        result: Some(padii_proto::host::HostSendResult::NoAnswer),
         time_ms: 2_000,
         naks: 1,
         no_answers: 10,
@@ -103,7 +103,7 @@ fn hex_bytes() {
 /// new events, a new failure and a new report.
 #[test]
 fn watch_changes() {
-    use pad_proto::host::{HostEvent, HostEventKind, HostFailure, HostReport, HostSendResult};
+    use padii_proto::host::{HostEvent, HostEventKind, HostFailure, HostReport, HostSendResult};
     let first = golden("25-host-port.rep.cbor");
     let lines = changes(None, &first);
     assert_eq!(lines[0], "attached, 045e:028e; 1234 reports, 1 sends; the log:");
@@ -179,7 +179,7 @@ fn control_replies() {
     let Reply::HostControl(r) = reply("27-host-control-no-device.rep.cbor") else { panic!() };
     assert_eq!(control_lines(&r), ["    0.900 s control: no-device"]);
     // 20 bytes: two lines.
-    let long = pad_proto::HostControlReply { data: Some(pad_proto::HostControlData::from_slice(&[0xAA; 20])), ..r };
+    let long = padii_proto::HostControlReply { data: Some(padii_proto::HostControlData::from_slice(&[0xAA; 20])), ..r };
     let lines = control_lines(&long);
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[2], "  aa aa aa aa");
@@ -213,7 +213,7 @@ fn control_words() {
 /// A control transfer in the log: its result and its `wValue`.
 #[test]
 fn control_events() {
-    use pad_proto::host::{HostControlResult, HostEvent, HostEventKind};
+    use padii_proto::host::{HostControlResult, HostEvent, HostEventKind};
     let e = HostEvent {
         kind: Some(HostEventKind::Control),
         time_ms: 3_100,
@@ -224,7 +224,7 @@ fn control_events() {
     assert_eq!(event_line(&e), "    3.100 s control: done, wValue 0301");
 }
 
-fn switch_golden(name: &str) -> pad_proto::HostSwitchReply {
+fn switch_golden(name: &str) -> padii_proto::HostSwitchReply {
     let Reply::HostSwitch(r) = reply(name) else { panic!("{name} is not a HostSwitch reply") };
     r
 }
@@ -277,7 +277,7 @@ fn switch_watch() {
     assert!(lines[1].contains("switch 83/s buttons 000000"), "{lines:?}");
     // The IMU's noise alone prints nothing; a button does.
     let mut next = streaming.clone();
-    next.gyro = pad_proto::List::from_slice(&[-5, -17, -20]);
+    next.gyro = padii_proto::List::from_slice(&[-5, -17, -20]);
     next.last_ms = Some(219_012);
     assert!(changes(Some(&streaming), &next).is_empty());
     next.buttons = Some(0x08);
@@ -290,11 +290,11 @@ fn switch_watch() {
 #[test]
 fn switch_waiting() {
     use padctl::host_switch::{changes, state_line};
-    let r = pad_proto::HostSwitchReply {
-        state: Some(pad_proto::SwitchState::Waiting),
+    let r = padii_proto::HostSwitchReply {
+        state: Some(padii_proto::SwitchState::Waiting),
         step: Some(0x0000),
         attempts: 1,
-        ..pad_proto::HostSwitchReply::new(true)
+        ..padii_proto::HostSwitchReply::new(true)
     };
     let line = state_line(&r);
     assert!(line.starts_with("waiting: the device does not answer yet (a try each 1 s), at "), "{line}");

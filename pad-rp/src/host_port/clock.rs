@@ -42,7 +42,7 @@ use embassy_rp::interrupt;
 use embassy_rp::interrupt::InterruptExt;
 use embassy_rp::peripherals::PIO0;
 use embassy_time::Timer;
-use pad_proto::host::MAX_LATE_PLACES;
+use padii_proto::host::MAX_LATE_PLACES;
 use rp_pio_usb_host::Bus;
 
 #[cfg(feature = "rp2040")]

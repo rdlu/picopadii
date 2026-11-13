@@ -983,8 +983,8 @@ name = "learn"
 version = "2026.44.0"
 dependencies = [
  "crossterm",
- "pad-boards",
- "pad-learn",
+ "padii-boards",
+ "padii-learn",
 ]
 
 [[package]]
@@ -1187,81 +1187,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
-name = "pad-boards"
-version = "2026.44.0"
-dependencies = [
- "serde",
- "toml",
-]
-
-[[package]]
-name = "pad-client"
-version = "2026.44.0"
-dependencies = [
- "cddl",
- "minicbor",
- "pad-proto",
-]
-
-[[package]]
-name = "pad-config"
-version = "2026.44.0"
-dependencies = [
- "heapless",
- "minicbor",
- "pad-boards",
- "pad-core",
-]
-
-[[package]]
-name = "pad-core"
-version = "2026.44.0"
-
-[[package]]
-name = "pad-identity"
-version = "2026.44.0"
-dependencies = [
- "aes",
- "pad-core",
-]
-
-[[package]]
 name = "pad-layout"
 version = "2026.44.0"
 dependencies = [
- "pad-boards",
- "pad-config",
  "pad-rp-host-tests",
-]
-
-[[package]]
-name = "pad-learn"
-version = "2026.44.0"
-dependencies = [
- "libc",
- "pad-boards",
- "pad-identity",
-]
-
-[[package]]
-name = "pad-lights"
-version = "2026.44.0"
-dependencies = [
- "pad-boards",
- "pad-config",
- "pad-core",
-]
-
-[[package]]
-name = "pad-proto"
-version = "2026.44.0"
-dependencies = [
- "cddl",
- "heapless",
- "minicbor",
- "pad-boards",
- "pad-config",
- "pad-identity",
+ "padii-boards",
+ "padii-config",
 ]
 
 [[package]]
@@ -1274,35 +1205,15 @@ dependencies = [
  "embedded-storage-async",
  "heapless",
  "minicbor",
- "pad-boards",
- "pad-config",
- "pad-core",
- "pad-identity",
- "pad-lights",
- "pad-proto",
- "pad-screen",
- "pad-store",
+ "padii-boards",
+ "padii-config",
+ "padii-core",
+ "padii-identity",
+ "padii-lights",
+ "padii-proto",
+ "padii-screen",
+ "padii-store",
  "rp2040-boot2",
-]
-
-[[package]]
-name = "pad-screen"
-version = "2026.44.0"
-dependencies = [
- "embedded-graphics",
- "pad-boards",
- "pad-core",
-]
-
-[[package]]
-name = "pad-store"
-version = "2026.44.0"
-dependencies = [
- "defmt",
- "embassy-futures",
- "embedded-storage-async",
- "pad-config",
- "sequential-storage",
 ]
 
 [[package]]
@@ -1310,10 +1221,99 @@ name = "padctl"
 version = "2026.44.0"
 dependencies = [
  "libc",
- "pad-boards",
- "pad-client",
- "pad-identity",
- "pad-proto",
+ "padii-boards",
+ "padii-client",
+ "padii-identity",
+ "padii-proto",
+]
+
+[[package]]
+name = "padii-boards"
+version = "2026.44.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "padii-client"
+version = "2026.44.0"
+dependencies = [
+ "cddl",
+ "minicbor",
+ "padii-proto",
+]
+
+[[package]]
+name = "padii-config"
+version = "2026.44.0"
+dependencies = [
+ "heapless",
+ "minicbor",
+ "padii-boards",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-core"
+version = "2026.44.0"
+
+[[package]]
+name = "padii-identity"
+version = "2026.44.0"
+dependencies = [
+ "aes",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-learn"
+version = "2026.44.0"
+dependencies = [
+ "libc",
+ "padii-boards",
+ "padii-identity",
+]
+
+[[package]]
+name = "padii-lights"
+version = "2026.44.0"
+dependencies = [
+ "padii-boards",
+ "padii-config",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-proto"
+version = "2026.44.0"
+dependencies = [
+ "cddl",
+ "heapless",
+ "minicbor",
+ "padii-boards",
+ "padii-config",
+ "padii-identity",
+]
+
+[[package]]
+name = "padii-screen"
+version = "2026.44.0"
+dependencies = [
+ "embedded-graphics",
+ "padii-boards",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-store"
+version = "2026.44.0"
+dependencies = [
+ "defmt",
+ "embassy-futures",
+ "embedded-storage-async",
+ "padii-config",
+ "sequential-storage",
 ]
 
 [[package]]
@@ -1567,7 +1567,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "screen-fonts"
 version = "2026.44.0"
 dependencies = [
- "pad-screen",
+ "padii-screen",
 ]
 
 [[package]]
@@ -1576,10 +1576,10 @@ version = "2026.44.0"
 dependencies = [
  "embedded-graphics",
  "heapless",
- "pad-boards",
- "pad-config",
- "pad-core",
- "pad-screen",
+ "padii-boards",
+ "padii-config",
+ "padii-core",
+ "padii-screen",
  "png",
 ]
 
@@ -1948,16 +1948,16 @@ dependencies = [
  "embassy-futures",
  "embedded-storage-async",
  "libc",
- "pad-boards",
- "pad-client",
- "pad-config",
- "pad-core",
- "pad-identity",
- "pad-learn",
- "pad-proto",
  "pad-rp-host-tests",
- "pad-screen",
- "pad-store",
+ "padii-boards",
+ "padii-client",
+ "padii-config",
+ "padii-core",
+ "padii-identity",
+ "padii-learn",
+ "padii-proto",
+ "padii-screen",
+ "padii-store",
 ]
 
 [[package]]

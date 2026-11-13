@@ -2,21 +2,23 @@
 //! nothing changes yet (design §8.10).
 
 use super::Env;
-use pad_config::{
+use padii_config::{
     Global, LedPresetRecord, ModelRecord, ProfileMetaRecord, ProfileRecord, SectionId, Slot, decode_section,
     resolve_model,
 };
-use pad_proto::error::{Code, Error};
-use pad_proto::msg::SectionRef;
+use padii_proto::error::{Code, Error};
+use padii_proto::msg::SectionRef;
 
 /// Pass 1 of `Apply` for one staged section.
 pub(super) fn check(section: SectionRef, bytes: &[u8], env: &Env, has: &impl Fn(u8) -> bool) -> Result<(), Error> {
-    let codec = |e: pad_config::CodecError| Error::from_codec(&e);
-    let cfgerr = |e: pad_config::ConfigError| Error::from_config(&e);
+    let codec = |e: padii_config::CodecError| Error::from_codec(&e);
+    let cfgerr = |e: padii_config::ConfigError| Error::from_config(&e);
     match section {
         SectionRef::Global => {
-            let g: Global =
-                decode_section::<pad_config::GlobalRecord>(bytes).map_err(codec)?.resolve(env.model).map_err(cfgerr)?;
+            let g: Global = decode_section::<padii_config::GlobalRecord>(bytes)
+                .map_err(codec)?
+                .resolve(env.model)
+                .map_err(cfgerr)?;
             g.check_presets(has).map_err(cfgerr)
         }
         SectionRef::ProfileMeta(n) => {

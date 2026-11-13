@@ -1,5 +1,5 @@
 //! The secrets on the channel (2026-11-04; `channel/secret.rs`): put,
-//! status, erase on pad-store's mock flash, with made-up bytes (never a
+//! status, erase on padii-store's mock flash, with made-up bytes (never a
 //! real key). The secret is not config: no `config_gen`, no unsaved
 //! mark, no section; no reply has its bytes; a factory reset erases it.
 //!
@@ -12,8 +12,8 @@ use pad::*;
 #[cfg(feature = "xsm3")]
 mod with_secrets {
     use super::*;
-    use pad_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply, XSM3_LEN};
     use pad_rp_host_tests::channel::secret::{self, SignerStats};
+    use padii_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus, SecretStatusReply, XSM3_LEN};
 
     /// Made-up bytes: 0, 1, 2, … 255, 0, 1, …
     fn made_up() -> Vec<u8> {
@@ -48,7 +48,7 @@ mod with_secrets {
         assert_eq!((d.effect, d.config_gen), (Some(Effect::Live), None));
         let s = status_of(&mut pad, t, 3);
         assert!(s.stored);
-        assert_eq!(s.crc, Some(pad_proto::crc32(&bytes)));
+        assert_eq!(s.crc, Some(padii_proto::crc32(&bytes)));
         // In the flash under its key, outside the config.
         let mut buf = [0u8; 1024];
         let key = secret::store_key(SecretKind::Xsm3);
@@ -63,7 +63,7 @@ mod with_secrets {
         // A second put replaces it.
         let other: Vec<u8> = bytes.iter().map(|b| b ^ 0xFF).collect();
         pad.done(t, 4, &put(&other));
-        assert_eq!(status_of(&mut pad, t, 5).crc, Some(pad_proto::crc32(&other)));
+        assert_eq!(status_of(&mut pad, t, 5).crc, Some(padii_proto::crc32(&other)));
         // Erase, and erase again: not an error.
         let erase = Request::EraseSecret(EraseSecret { kind: Some(SecretKind::Xsm3) });
         assert_eq!(pad.done(t, 6, &erase).effect, Some(Effect::Live));
@@ -137,7 +137,7 @@ mod with_secrets {
         pad.done(t, 1, &put(&bytes));
         pad.done(t, 2, &Request::Revert(Revert {}));
         pad.done(t, 3, &Request::Save(Save { force: None }));
-        assert_eq!(status_of(&mut pad, t, 4).crc, Some(pad_proto::crc32(&bytes)));
+        assert_eq!(status_of(&mut pad, t, 4).crc, Some(padii_proto::crc32(&bytes)));
     }
 
     /// The signer's counts that the firmware copies in show in the reply.
@@ -172,14 +172,14 @@ mod with_secrets {
 #[cfg(not(feature = "xsm3"))]
 #[test]
 fn the_default_build_has_no_secrets() {
-    use pad_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus};
+    use padii_proto::secret::{EraseSecret, PutSecret, SecretKind, SecretStatus};
     let mut flash = MockFlash::new();
     let mut pad = Pad::boot(&mut flash);
     let t = pad.hello();
     let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 1 })).unwrap();
     let Reply::Hello(h) = reply(&f) else { panic!() };
     assert!(!h.capabilities.has(Cap::Secrets));
-    let bytes = [0u8; pad_proto::secret::XSM3_LEN];
+    let bytes = [0u8; padii_proto::secret::XSM3_LEN];
     for (seq, req) in [
         (1, Request::PutSecret(PutSecret { kind: Some(SecretKind::Xsm3), bytes: &bytes })),
         (2, Request::EraseSecret(EraseSecret { kind: Some(SecretKind::Xsm3) })),

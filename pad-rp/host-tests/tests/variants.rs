@@ -2,16 +2,16 @@
 //! section `[0x72, id]` goes to the variants area at `Apply`, outside
 //! `Save` and `Revert`; `ListVariants` lists the area; `SelectVariant`
 //! picks the running profile's variant in RAM. The variant bytes are
-//! pad-proto's golden fixture.
+//! padii-proto's golden fixture.
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
-use pad_proto::{ListVariants, SelectVariant};
+use padii_config::crc::crc32;
+use padii_proto::{ListVariants, SelectVariant};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -19,7 +19,7 @@ fn ok(f: &[u8]) {
     assert!(matches!(reply(f), Reply::Done { .. }), "{:?}", reply(f));
 }
 
-fn list(pad: &mut Pad<'_>, t: u32, seq: &mut u16, first: u8) -> pad_proto::VariantList {
+fn list(pad: &mut Pad<'_>, t: u32, seq: &mut u16, first: u8) -> padii_proto::VariantList {
     *seq += 1;
     let f = pad.request(t, *seq, &Request::ListVariants(ListVariants { first }));
     match reply(&f) {
@@ -209,12 +209,12 @@ fn fireball_variant(name: &str) -> Vec<u8> {
 
 /// What the config service does after a wake (stage D): the hash of the
 /// active variant, then the running macros, as core 0 gets them.
-fn posted(pad: &mut Pad<'_>) -> (channel::RunningMacros, pad_core::MacroSet) {
+fn posted(pad: &mut Pad<'_>) -> (channel::RunningMacros, padii_core::MacroSet) {
     block_on(pad.svc.refresh_variants(&pad.cfg, &mut pad.flash));
     let want = pad.svc.running_macros(&pad.cfg);
     let mut buf = [0u8; MAX_SECTION_LEN];
     let n = block_on(pad.svc.running_macros_bytes(&pad.cfg, want, &mut pad.flash, &mut buf));
-    let mut set = pad_core::MacroSet::new();
+    let mut set = padii_core::MacroSet::new();
     match pad.svc.running_record(want, &buf[..n]) {
         Some(r) => r.to_set(&mut set),
         None => set.clear(),
@@ -338,17 +338,17 @@ fn the_players_off_switch_stops_a_variants_macros() {
     let fire = fireball_variant("Liu Kang");
     let mut rec = Box::new(VariantRecord::new());
     decode_variant_into(&fire, &mut rec).unwrap();
-    let mut set = pad_core::MacroSet::new();
+    let mut set = padii_core::MacroSet::new();
     rec.macros.to_set(&mut set);
-    let mut player = pad_core::MacroPlayer::new();
+    let mut player = padii_core::MacroPlayer::new();
     player.load(&set);
     let gpio = usize::from(MODEL.key(keys::B1).unwrap().gpio);
-    player.set_keys(pad_core::MacroKeys::NONE.with_game(gpio, Some(0)));
+    player.set_keys(padii_core::MacroKeys::NONE.with_game(gpio, Some(0)));
     let pin = 1u64 << gpio;
-    assert_ne!(player.update(pin, 0, 0).1, pad_core::Dpad::NONE, "on: it plays");
+    assert_ne!(player.update(pin, 0, 0).1, padii_core::Dpad::NONE, "on: it plays");
     player.update(0, 0, 1_000_000);
     player.set_enabled(false);
-    assert_eq!(player.update(pin, 0, 2_000_000), (pad_core::Buttons::NONE, pad_core::Dpad::NONE));
+    assert_eq!(player.update(pin, 0, 2_000_000), (padii_core::Buttons::NONE, padii_core::Dpad::NONE));
     assert_eq!(player.playing(), None);
 }
 

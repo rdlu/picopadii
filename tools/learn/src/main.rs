@@ -2,15 +2,15 @@
 //! learn boot key (R3 on the Haute42 COSMOX board), run `mise run learn`,
 //! press each key, name it, put it on the grid, and write the model file.
 //!
-//! The logic is `pad-learn`; this is the terminal front end (crossterm).
+//! The logic is `padii-learn`; this is the terminal front end (crossterm).
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::style::{Print, Stylize};
 use crossterm::terminal::{self, ClearType};
 use crossterm::{cursor, execute, queue};
-use pad_learn::hidraw::{self, Device};
-use pad_learn::model::{self, Grid};
-use pad_learn::{Context, Draft, Phase, Report, Session, Size, Timing};
+use padii_learn::hidraw::{self, Device};
+use padii_learn::model::{self, Grid};
+use padii_learn::{Context, Draft, Phase, Report, Session, Size, Timing};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,7 +26,7 @@ identity, 1209:0003, read through hidraw). Plug the pad in holding the
 learn boot key (R3 on the Haute42 COSMOX board) first.
 
 options:
-  --board B       the board: a name under crates/pad-boards/boards/, a
+  --board B       the board: a name under crates/padii-boards/boards/, a
                   directory, or a board.toml (default: haute42-cosmox)
   --no-board      no board file: name the keys freely; the board's
                   [[input]] entries are written next to the model
@@ -52,7 +52,7 @@ struct Args {
 }
 
 fn parse_args(args: Vec<String>) -> Result<Option<Args>, String> {
-    let boards = Path::new(pad_boards::BOARDS_DIR);
+    let boards = Path::new(padii_boards::BOARDS_DIR);
     let mut board: Option<String> = Some("haute42-cosmox".into());
     let mut base: Option<String> = None;
     let mut a = Args { board: None, base: None, id: None, name: None, out: None, grid: Grid::default(), device: None };
@@ -506,7 +506,7 @@ impl Ui {
         section("Keys that bounced", bounced, "none");
         let held = if s.held_at_start == 0 { Vec::new() } else { vec![model::pins_text(s.held_at_start)] };
         section("Held at a start (stuck if nothing was pressed)", held, "none");
-        section("The pad-boards checks", r.errors.clone(), "the file is good");
+        section("The padii-boards checks", r.errors.clone(), "the file is good");
         lines.push(vec![]);
         let help = if r.errors.is_empty() {
             format!("w write {} | b back | q quit without writing", self.out.display())

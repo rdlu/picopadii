@@ -4,16 +4,16 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/pad-core",
-  "crates/pad-identity",
-  "crates/pad-boards",
-  "crates/pad-screen",
-  "crates/pad-lights",
-  "crates/pad-learn",
-  "crates/pad-config",
-  "crates/pad-store",
-  "crates/pad-proto",
-  "crates/pad-client",
+  "crates/padii-core",
+  "crates/padii-identity",
+  "crates/padii-boards",
+  "crates/padii-screen",
+  "crates/padii-lights",
+  "crates/padii-learn",
+  "crates/padii-config",
+  "crates/padii-store",
+  "crates/padii-proto",
+  "crates/padii-client",
   "pad-rp/host-tests",
   "tools/screen-preview",
   "tools/pad-layout",
@@ -32,21 +32,21 @@ license = "MIT"
 repository = "https://github.com/rdlu/picopadii"
 
 [workspace.dependencies]
-pad-core = { path = "crates/pad-core" }
-pad-identity = { path = "crates/pad-identity" }
-pad-boards = { path = "crates/pad-boards" }
-pad-learn = { path = "crates/pad-learn" }
-pad-config = { path = "crates/pad-config" }
-pad-proto = { path = "crates/pad-proto" }
-pad-client = { path = "crates/pad-client" }
-pad-screen = { path = "crates/pad-screen", default-features = false }
-pad-lights = { path = "crates/pad-lights" }
+padii-core = { path = "crates/padii-core" }
+padii-identity = { path = "crates/padii-identity" }
+padii-boards = { path = "crates/padii-boards" }
+padii-learn = { path = "crates/padii-learn" }
+padii-config = { path = "crates/padii-config" }
+padii-proto = { path = "crates/padii-proto" }
+padii-client = { path = "crates/padii-client" }
+padii-screen = { path = "crates/padii-screen", default-features = false }
+padii-lights = { path = "crates/padii-lights" }
 embedded-graphics = "=0.8.2"
 libc = "0.2"
-# pad-config: CBOR with derive, no std, no alloc (design §10.5).
+# padii-config: CBOR with derive, no std, no alloc (design §10.5).
 minicbor = { version = "2.3.1", default-features = false, features = ["derive"] }
 heapless = "0.9.3"
-# pad-identity: the Switch 2 pairing answer (AES-128, design §5.2).
+# padii-identity: the Switch 2 pairing answer (AES-128, design §5.2).
 aes = { version = "0.9.4", default-features = false }
 
 # Lints for every member (`[lints] workspace = true`). pad-rp is its own
@@ -65,9 +65,9 @@ allow_attributes_without_reason = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
-# The power-cut tests of pad-store run thousands of opens and saves on a
+# The power-cut tests of padii-store run thousands of opens and saves on a
 # mock flash: optimised, they take seconds instead of minutes.
-[profile.dev.package.pad-store]
+[profile.dev.package.padii-store]
 opt-level = 2
 [profile.dev.package.sequential-storage]
 opt-level = 2

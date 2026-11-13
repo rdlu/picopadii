@@ -1,6 +1,6 @@
 //! Mockups of the OLED main screen (§6.8.1) in the §6.8.2 themes.
 //!
-//! `cargo run -p screen-preview` draws through `pad-screen`, the same code
+//! `cargo run -p screen-preview` draws through `padii-screen`, the same code
 //! and font tables as the firmware, and writes PNG files to
 //! `target/screen-preview/`: per theme and bar variant one at 1:1 and one
 //! at ×4 with an OLED-like pixel grid, per theme a sheet of the ways to
@@ -70,11 +70,11 @@ use std::process::ExitCode;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X13_BOLD};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use pad_boards::haute42_cosmox::{BOARD, S13, S16};
-use pad_boards::{Board, Model, Platform};
-use pad_screen::bdf::BdfFont;
-use pad_screen::themes::{self, Theme};
-use pad_screen::{Dash, Font, HEIGHT, HeldMark, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
+use padii_boards::haute42_cosmox::{BOARD, S13, S16};
+use padii_boards::{Board, Model, Platform};
+use padii_screen::bdf::BdfFont;
+use padii_screen::themes::{self, Theme};
+use padii_screen::{Dash, Font, HEIGHT, HeldMark, Layout, MainScreen, Names, ShapeKind, SidebarStyle, WIDTH};
 
 use image::{LABEL, Mono, PAGE, Rgb};
 
@@ -128,7 +128,7 @@ fn keys_note(l: &Layout) -> String {
 
 /// The model with this ID, with or without the `haute42-` start.
 fn find_model(id: &str) -> Option<(&'static Board, &'static Model)> {
-    pad_boards::BOARDS
+    padii_boards::BOARDS
         .iter()
         .flat_map(|b| b.models.iter().map(move |m| (*b, *m)))
         .find(|(_, m)| m.id == id || m.id.strip_prefix("haute42-") == Some(id))
@@ -157,7 +157,7 @@ fn model_overview(out: &Path, board: &'static Board, model: &'static Model) -> R
             tiles.push((label, big));
         }
     }
-    if model.keys.iter().any(|k| matches!(k.shape, pad_boards::Shape::Pill { .. })) {
+    if model.keys.iter().any(|k| matches!(k.shape, padii_boards::Shape::Pill { .. })) {
         let states = render(|m| screen::draw_pill_states(m).unwrap());
         let big = save_pair(out, "pill-states", &states)?;
         tiles.push(("Pill states; width/angle".into(), big));
@@ -242,7 +242,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
     match args.as_slice() {
         [] => {}
         [flag, id] if flag == "--model" => {
-            let ids = || pad_boards::BOARDS.iter().flat_map(|b| b.models.iter().map(|m| m.id));
+            let ids = || padii_boards::BOARDS.iter().flat_map(|b| b.models.iter().map(|m| m.id));
             if id == "list" {
                 ids().for_each(|id| println!("{id}"));
                 return Ok(Vec::new());
@@ -587,7 +587,7 @@ fn run() -> Result<Vec<PathBuf>, String> {
         ] {
             let mut fits = true;
             let m = render(|m| {
-                fits = pad_screen::draw_zen(m, &theme, &screen::zen_view(&s, &history, title, pending)).unwrap()
+                fits = padii_screen::draw_zen(m, &theme, &screen::zen_view(&s, &history, title, pending)).unwrap()
             });
             if !fits {
                 println!("{}-{name}: does NOT fit", theme.id);

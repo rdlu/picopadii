@@ -5,15 +5,15 @@
 //! keeps its meaning; the four special keys and Fn never take turbo; a
 //! quick Fn tap cycles the zen mode (`zen.rs`).
 
-use pad_boards::KeyId;
-use pad_config::*;
-use pad_core::{Buttons, Frame, KeyPass, PinSample, Pipeline, SystemKeys};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::channel::Actions;
 use pad_rp_host_tests::config::{Config, Runtime};
 use pad_rp_host_tests::layer::{self, Message};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::{self, Calm, ZEN_LED_LEVEL};
+use padii_boards::KeyId;
+use padii_config::*;
+use padii_core::{Buttons, Frame, KeyPass, PinSample, Pipeline, SystemKeys};
 
 const MS: u64 = 1000;
 
@@ -204,7 +204,7 @@ fn the_marks_follow_the_runtime() {
     cfg.profile.toggle_turbo(&MODEL, keys::B1).unwrap();
     cfg.profile.toggle_turbo(&MODEL, keys::UP).unwrap();
     let rt = cfg.runtime(&MODEL, Mode::XInput);
-    let mask = pad_screen::key_mask(&MODEL, rt.turbo_pins);
+    let mask = padii_screen::key_mask(&MODEL, rt.turbo_pins);
     let at = |id| MODEL.keys.iter().position(|k| k.id == id).unwrap();
     assert_eq!(mask, 1 << at(keys::B1) | 1 << at(keys::UP));
 }

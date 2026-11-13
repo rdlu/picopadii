@@ -23,8 +23,8 @@ use embassy_time::Timer;
 use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
 use embassy_usb_host::{BusController, BusHandle, BusState};
-use pad_proto::capture::{EP0_IN, Event as LogEvent};
-use pad_proto::host::{HostFailure, HostSpeed};
+use padii_proto::capture::{EP0_IN, Event as LogEvent};
+use padii_proto::host::{HostFailure, HostSpeed};
 use rp_pio_usb_host::{Bus, PioUsbAllocator, PioUsbController};
 use static_cell::StaticCell;
 
@@ -124,7 +124,7 @@ fn detached() {
 pub(super) fn relay_reset() {
     relay::REPORT.clear(now_ms());
     crate::merge::RECORD.clear(super::clock::now_us());
-    relay::CAL.put(&pad_identity::switch_pro::Calibration::default(), false);
+    relay::CAL.put(&padii_identity::switch_pro::Calibration::default(), false);
 }
 
 /// One attach, until its detach: the enumeration with its retries, then
@@ -419,7 +419,7 @@ pub(super) async fn wait_detach(ctrl: &mut Ctrl) {
 
 /// The driver's last failed control transfer, as plain values.
 pub(super) fn take_fault() -> Option<Fault> {
-    use pad_proto::{HostAnswer, HostStage};
+    use padii_proto::{HostAnswer, HostStage};
     use rp_pio_usb_host::{Answer, Step};
     let f = rp_pio_usb_host::take_control_fault()?;
     let stage = match f.step {

@@ -88,9 +88,9 @@ use embassy_rp::clocks::RoscRng;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use pad_config::{Added, KeyColours, LedChoice, Profile, Rumble, Sidebar};
-use pad_core::{KeyPass, MacroPlayer, MacroSet, PinMap};
-use pad_screen::themes;
+use padii_config::{Added, KeyColours, LedChoice, Profile, Rumble, Sidebar};
+use padii_core::{KeyPass, MacroPlayer, MacroSet, PinMap};
+use padii_screen::themes;
 // `swap` and `fetch_or` on the M0+: portable-atomic, over the critical
 // section.
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
@@ -187,7 +187,7 @@ static MACROS_FRESH: AtomicBool = AtomicBool::new(false);
 /// record ([`channel::Service::running_record`]: never on this stack,
 /// design §10.9.1); the lock holds the copy into the set only (128 steps
 /// at most).
-fn post_macros(rec: Option<&pad_config::MacrosRecord>) {
+fn post_macros(rec: Option<&padii_config::MacrosRecord>) {
     MACROS.lock(|m| {
         let mut set = m.borrow_mut();
         match rec {
@@ -259,15 +259,15 @@ pub struct LayerView {
     /// profile's settings as chosen (the snapshot's are for the host).
     pub slot: u8,
     pub present: u16,
-    pub names: [Name; pad_config::MAX_PROFILES],
-    pub settings: pad_core::Settings,
+    pub names: [Name; padii_config::MAX_PROFILES],
+    pub settings: padii_core::Settings,
     /// The active profile's rumble (the menu list's Rumble value: the effect).
     pub rumble: Rumble,
     /// The active profile's merge settings (2026-11-13): the Controller
     /// submenu's values.
-    pub added: pad_config::AddedSettings,
+    pub added: padii_config::AddedSettings,
     /// The pad's effective name now (the Stats page; Hello's `name`).
-    pub pad_name: Text<{ pad_config::EFFECTIVE_NAME_LEN }>,
+    pub pad_name: Text<{ padii_config::EFFECTIVE_NAME_LEN }>,
     /// The running profile's variants (2026-11-11): the variant layer
     /// and the Variant page.
     pub variants: layer::VariantKeys,
@@ -281,16 +281,16 @@ pub struct LayerView {
 pub struct VariantNames {
     /// The active variant's name: the main screen's bar and the pick's
     /// banner.
-    pub active: Text<{ pad_config::VARIANT_NAME_LEN }>,
+    pub active: Text<{ padii_config::VARIANT_NAME_LEN }>,
     /// The short labels of the variant layer's keys: the favourites,
     /// then the recent ones (`layer::FAVOURITE_KEYS`, `RECENT_KEYS`).
-    pub keys: [Text<{ pad_config::VARIANT_SHORT_LEN }>; KEY_NAMES],
+    pub keys: [Text<{ padii_config::VARIANT_SHORT_LEN }>; KEY_NAMES],
     /// The Variant page's lines, from its first one shown.
-    pub rows: [Text<{ pad_config::VARIANT_NAME_LEN }>; menu::VISIBLE as usize],
+    pub rows: [Text<{ padii_config::VARIANT_NAME_LEN }>; menu::VISIBLE as usize],
 }
 
 /// The variant layer's keys with a name: six favourites, two recent.
-pub const KEY_NAMES: usize = pad_config::MAX_FAVOURITES + 2;
+pub const KEY_NAMES: usize = padii_config::MAX_FAVOURITES + 2;
 
 impl VariantNames {
     pub const NONE: Self =
@@ -324,13 +324,13 @@ static LAYER_VIEW: Mutex<CriticalSectionRawMutex, Cell<LayerView>> = Mutex::new(
     banner: Banner::NONE,
     menu: Menu::new(),
     default_mode: Mode::XInput,
-    turbo_rate: pad_config::DEFAULT_TURBO_RATE,
+    turbo_rate: padii_config::DEFAULT_TURBO_RATE,
     slot: 0,
     present: 1,
-    names: [Name::EMPTY; pad_config::MAX_PROFILES],
-    settings: pad_core::Settings::new(),
+    names: [Name::EMPTY; padii_config::MAX_PROFILES],
+    settings: padii_core::Settings::new(),
     rumble: Rumble::DEFAULT,
-    added: pad_config::AddedSettings::DEFAULT,
+    added: padii_config::AddedSettings::DEFAULT,
     pad_name: Text::EMPTY,
     variants: layer::VariantKeys::NONE,
 }));
@@ -354,7 +354,7 @@ fn theme_ids() -> heapless::Vec<&'static str, 16> {
 }
 
 /// The model key wired to GPIO `gpio`.
-fn key_at(gpio: u32) -> Option<pad_boards::KeyId> {
+fn key_at(gpio: u32) -> Option<padii_boards::KeyId> {
     board::MODEL.keys.iter().find(|k| u32::from(k.gpio) == gpio).map(|k| k.id)
 }
 
@@ -390,7 +390,7 @@ fn screen_style(cfg: &Config) -> ScreenStyle {
 /// Publishes the config part of the snapshot; `brightness`: the menu's
 /// preview, shown in place of the setting.
 #[inline(never)]
-fn publish(cfg: &Config, unsaved: bool, settings: pad_core::Settings, running: Mode, brightness: Option<u8>) {
+fn publish(cfg: &Config, unsaved: bool, settings: padii_core::Settings, running: Mode, brightness: Option<u8>) {
     let view = ConfigView {
         slot: cfg.slot,
         name: Name::new(cfg.meta.name.as_str()),
@@ -452,7 +452,7 @@ struct LightsKey {
 /// The service's state besides the config.
 struct State {
     running: Mode,
-    settings: pad_core::Settings,
+    settings: padii_core::Settings,
     /// The running profile's pin map (the game slot's when it is set).
     pin_map: PinMap,
     /// What the lights run now.
@@ -668,14 +668,14 @@ impl State {
         if self.macros == Some(want) {
             return;
         }
-        let mut buf = [0u8; pad_config::MAX_SECTION_LEN];
+        let mut buf = [0u8; padii_config::MAX_SECTION_LEN];
         let n = self.svc.running_macros_bytes(cfg, want, &mut self.storage, &mut buf).await;
         post_macros(self.svc.running_record(want, &buf[..n]));
         self.macros = Some(want);
     }
 
     async fn switch(&mut self, cfg: &mut Config, slot: u8) {
-        if slot as usize >= pad_config::MAX_PROFILES {
+        if slot as usize >= padii_config::MAX_PROFILES {
             warn!("config: no profile slot {}", slot);
             return;
         }
@@ -792,7 +792,7 @@ impl State {
             settings: cfg.profile.settings,
             rumble: cfg.profile.rumble,
             added: cfg.profile.added,
-            pad_name: Text::new(&pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())),
+            pad_name: Text::new(&padii_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())),
             variants: self.layer.variants,
         };
         LAYER_VIEW.lock(|v| v.set(view));

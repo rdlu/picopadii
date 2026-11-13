@@ -5,7 +5,7 @@
 //! - **Boot** ([`boot`]): the global settings, then the starting
 //!   profile's name and content, from the store. A section that is
 //!   missing (an empty or a foreign region) or that does not decode or
-//!   validate is the factory default of `pad-config`, with an [`Issue`]
+//!   validate is the factory default of `padii-config`, with an [`Issue`]
 //!   for the log; nothing panics. The factory default is the M1 compiled
 //!   profile ([`crate::profile`]; a host test holds them equal).
 //! - **The mode at plug-in** ([`plug_in_mode`]): a boot key held, then
@@ -29,14 +29,14 @@ use crate::board::keys;
 use crate::mode::Mode;
 use crate::profile;
 use embedded_storage_async::nor_flash::MultiwriteNorFlash;
-use pad_boards::Model;
-use pad_config::{
+use padii_boards::Model;
+use padii_config::{
     CodecError, ConfigError, Global, GlobalRecord, InputMode, KeyAction, MAX_PROFILES, MAX_SECTION_LEN, Profile,
     ProfileMeta, ProfileMetaRecord, ProfileRecord, Record, SCHEMA_VERSION, SectionId, Slot, decode_section,
     encode_section, factory_default, factory_global, factory_meta,
 };
-use pad_core::{FnSetup, MacroKeys, PinMap, PinSample, Pipeline, Settings, SystemKeys};
-use pad_store::Store;
+use padii_core::{FnSetup, MacroKeys, PinMap, PinSample, Pipeline, Settings, SystemKeys};
+use padii_store::Store;
 
 /// The schema's input mode of a firmware mode.
 pub const fn input_mode_of(m: Mode) -> InputMode {
@@ -88,7 +88,7 @@ pub struct Runtime {
     /// The Fn key, the fallback combo and the tap action.
     pub fn_setup: FnSetup,
     /// The pins whose shift-layer action is a system action (SOCD cycle,
-    /// profile next, …: [`pad_config::KeyAction::is_system`]). The shift
+    /// profile next, …: [`padii_config::KeyAction::is_system`]). The shift
     /// map gives them nothing; core 0 hands a press of one in the shift
     /// layer to the config service, which runs it on the config.
     pub shift_system: u64,
@@ -105,9 +105,9 @@ pub struct Runtime {
     /// The keys that start a macro (decision 2026-11-10), in the map and
     /// in the shift layer.
     pub macro_keys: MacroKeys,
-    /// The profile's merge settings (2026-11-13): pad-core's part, the
+    /// The profile's merge settings (2026-11-13): padii-core's part, the
     /// motion and the rumble back. Learn mode does not merge.
-    pub merge: pad_core::merge::Setup,
+    pub merge: padii_core::merge::Setup,
     pub merge_gyro: bool,
     pub merge_rumble: bool,
 }
@@ -190,13 +190,13 @@ impl Runtime {
 }
 
 /// The merge's setup of learn mode: nothing joins.
-const NO_MERGE: pad_core::merge::Setup =
-    pad_core::merge::Setup { buttons: false, sticks: pad_core::merge::Sticks::Off, dead_zone: 0 };
+const NO_MERGE: padii_core::merge::Setup =
+    padii_core::merge::Setup { buttons: false, sticks: padii_core::merge::Sticks::Off, dead_zone: 0 };
 
 /// The Fn key's setup in a game mode: the model's Fn key, or on a model
 /// with none the fallback combo S1 + S2; the entry keys Start (S2), Home
 /// (A1), Select (S1) and Capture (A2) (configuration §7.4); the hold time is
-/// the global setting; a tap is a release within [`pad_core::fnkey::TAP_MAX_US`];
+/// the global setting; a tap is a release within [`padii_core::fnkey::TAP_MAX_US`];
 /// the tap's pulse is the profile's tap action (`turbo`, the factory
 /// one, pulses nothing: it is the zen cycle, [`Runtime::zen_tap`]).
 pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
@@ -210,7 +210,7 @@ pub fn fn_setup(global: &Global, profile: &Profile, model: &Model) -> FnSetup {
         select_pin: pin(keys::S1),
         capture_pin: pin(keys::A2),
         hold_us: u64::from(global.fn_hold_ms) * 1000,
-        tap_us: pad_core::fnkey::TAP_MAX_US,
+        tap_us: padii_core::fnkey::TAP_MAX_US,
         combo,
         combo_us: FALLBACK_COMBO_MS * 1000,
         tap: profile.fn_tap.action(),
@@ -258,7 +258,7 @@ pub fn pending_mode(profile: &Profile, running: Mode) -> Option<Mode> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
     /// The store could not read it.
-    Read(pad_store::Error),
+    Read(padii_store::Error),
     /// Not a record of this section (`CodecError`, flattened: it is not
     /// `Copy`).
     Decode,
@@ -274,7 +274,7 @@ pub struct Issue {
 }
 
 /// A section as the store gave it.
-pub type Fetched<'a> = Result<Option<&'a [u8]>, pad_store::Error>;
+pub type Fetched<'a> = Result<Option<&'a [u8]>, padii_store::Error>;
 
 /// One section, resolved.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -351,8 +351,8 @@ pub fn profile_from(fetched: Fetched<'_>, slot: u8, model: &Model) -> Loaded<Pro
 
 /// The storage key of a stored section. The schema's keys are `u8`
 /// (`0x01`–`0x2F`), so none is the `storage-test` key `0xFFFE`.
-pub fn key(section: SectionId) -> Option<pad_store::Key> {
-    section.key().map(pad_store::Key::from)
+pub fn key(section: SectionId) -> Option<padii_store::Key> {
+    section.key().map(padii_store::Key::from)
 }
 
 async fn fetch<'b, F: MultiwriteNorFlash>(
@@ -608,7 +608,7 @@ impl Config {
         part: Part,
         buf: &mut [u8; MAX_SECTION_LEN],
         force: bool,
-    ) -> Result<(pad_store::Key, usize, u32), SaveError> {
+    ) -> Result<(padii_store::Key, usize, u32), SaveError> {
         if self.newer[part as usize] && !force {
             return Err(SaveError::NewerConfig);
         }

@@ -4,19 +4,19 @@
 //! Lock, the rumble level. The expected keys come from the S16's factory
 //! pin map (`profile::PIN_MAP`).
 
-use pad_boards::KeyId;
-use pad_config::{
-    ColourSet, EffectChoice, EffectSpeed, Global, KeyColours, KeyLed, LedChoice, LedColours, LedEffect, Profile, Rgb,
-    Rumble, RumbleEffect, factory_default, factory_global,
-};
-use pad_core::{Buttons, Dpad, PinMap};
-use pad_identity::keyboard::{DEFAULT_KEYMAP, Keymap, key};
-use pad_lights::KeySet;
 use pad_rp_host_tests::board::{MODEL, gpio, keys};
 use pad_rp_host_tests::lights_input::{
     KeyActions, LedsPreview, RUMBLE_PREVIEW_LEVEL, RumblePreview, key_colours, led_choice, rumble_choice, rumble_level,
 };
 use pad_rp_host_tests::profile::PIN_MAP;
+use padii_boards::KeyId;
+use padii_config::{
+    ColourSet, EffectChoice, EffectSpeed, Global, KeyColours, KeyLed, LedChoice, LedColours, LedEffect, Profile, Rgb,
+    Rumble, RumbleEffect, factory_default, factory_global,
+};
+use padii_core::{Buttons, Dpad, PinMap};
+use padii_identity::keyboard::{DEFAULT_KEYMAP, Keymap, key};
+use padii_lights::KeySet;
 
 /// The key index (the model file's order) of `id`.
 fn at(id: KeyId) -> usize {

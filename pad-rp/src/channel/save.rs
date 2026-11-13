@@ -141,7 +141,7 @@ impl Service {
         &mut self,
         cfg: &mut Config,
         env: &Env,
-        global: Loaded<pad_config::Global>,
+        global: Loaded<padii_config::Global>,
         meta: Loaded<ProfileMeta>,
         fetched: config::Fetched<'_>,
     ) {

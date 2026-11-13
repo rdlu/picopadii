@@ -1,12 +1,12 @@
 //! The image region's sector format and write steps
 //! (`pad-rp/src/image_sector.rs`, configuration §7.2.1).
 //!
-//! The mock flash of pad-store covers 64 KB at the settings storage's
+//! The mock flash of padii-store covers 64 KB at the settings storage's
 //! offsets and panics outside them. The image functions take any region,
 //! so these tests place the image region there: the same size, 16
 //! sectors.
 
-#[path = "../../../crates/pad-store/tests/common/mod.rs"]
+#[path = "../../../crates/padii-store/tests/common/mod.rs"]
 mod mock;
 
 use mock::{BASE, CUTS, MockFlash, block_on};
@@ -64,7 +64,7 @@ fn write(flash: &mut MockFlash, slot: usize, parts: Parts<'_>) -> Result<(), moc
 #[test]
 fn the_region_and_the_layout() {
     assert_eq!(RP2040_REGION, 0x1E_0000..0x1F_0000);
-    assert_eq!(RP2040_REGION.end, pad_store::RP2040_REGION.start);
+    assert_eq!(RP2040_REGION.end, padii_store::RP2040_REGION.start);
     assert_eq!(region(4 * 1024 * 1024), 0x3E_0000..0x3F_0000);
     assert_eq!(SLOTS, 16);
     assert_eq!((LABELS_AT, SCREEN_AT, SPLASH_AT, USED_LEN), (16, 1040, 1360, 2384));

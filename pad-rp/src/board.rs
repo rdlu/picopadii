@@ -1,17 +1,17 @@
-//! The board and the model of this build, from `pad-boards` (design
+//! The board and the model of this build, from `padii-boards` (design
 //! §6.7): the input GPIOs, the LED chain, the screen bus and the BOOTSEL
 //! keys. The firmware reads the hardware facts only from here.
 //!
 //! The COSMOX board and the S16 model; the data was checked on the S16
-//! in the M0 round (`crates/pad-boards/boards/haute42-cosmox/`). What the
+//! in the M0 round (`crates/padii-boards/boards/haute42-cosmox/`). What the
 //! player chooses (the pin map, the timing, the input mode) is in
 //! [`crate::profile`].
 //!
 //! Pure data and const fns, no hardware types: the host tests in
 //! `pad-rp/host-tests` include this file.
 
-use pad_boards::KeyId;
-pub use pad_boards::haute42_cosmox::{BOARD, INPUT_GPIOS, LED_COUNT, S16 as MODEL, keys};
+use padii_boards::KeyId;
+pub use padii_boards::haute42_cosmox::{BOARD, INPUT_GPIOS, LED_COUNT, S16 as MODEL, keys};
 
 /// The GPIO of a key of the board. A key that the board does not have
 /// fails the build (in a const) or panics.
@@ -26,7 +26,7 @@ pub const fn gpio(id: KeyId) -> u8 {
 pub const INPUT_MASK: u64 = BOARD.input_mask();
 
 /// The GPIO of the key above each LED, in chain order. Since M3 the
-/// lights take each key's LEDs from `pad_lights::Layout`; the host tests
+/// lights take each key's LEDs from `padii_lights::Layout`; the host tests
 /// hold this against the M0 round.
 #[allow(dead_code, reason = "the host tests read it, the firmware not since M3")]
 pub const LED_PINS: [u8; LED_COUNT] = {
@@ -45,7 +45,7 @@ pub const LED_PINS: [u8; LED_COUNT] = {
 /// The analog sticks of the board (design §6.7). None on the COSMOX:
 /// the input loop's stick code is behind [`HAS_STICKS`], a const, so it
 /// costs nothing there.
-pub const STICKS: &[pad_boards::Stick] = BOARD.sticks;
+pub const STICKS: &[padii_boards::Stick] = BOARD.sticks;
 pub const HAS_STICKS: bool = !STICKS.is_empty();
 
 /// Held at plug-in: restart into BOOTSEL (S1 + S2 on the COSMOX).
@@ -93,7 +93,7 @@ const _: () = {
     let s = BOARD.screen;
     assert!(s.i2c == SCREEN_I2C.0 && s.sda == SCREEN_I2C.1 && s.scl == SCREEN_I2C.2, "screen bus");
     assert!(BOARD.leds.pin == LED_PIN, "LED pin");
-    assert!(matches!(BOARD.leds.order, pad_boards::ColorOrder::Grb), "LED colour order");
+    assert!(matches!(BOARD.leds.order, padii_boards::ColorOrder::Grb), "LED colour order");
     assert!(reserved(HOST_PORT.0) && reserved(HOST_PORT.1), "the host port's pins are not reserved");
     let typed = 1u64 << SCREEN_I2C.1
         | 1 << SCREEN_I2C.2

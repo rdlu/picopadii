@@ -5,8 +5,8 @@
 //! `splash`). The pad checks a write at `Apply`; a slot's go to its
 //! flash at once (no `save`), the game slot's stay in RAM.
 
-use pad_proto::msg::SectionRef;
-use pad_proto::{ImagePart, StatusReply};
+use padii_proto::msg::SectionRef;
+use padii_proto::{ImagePart, StatusReply};
 
 /// A part by its name.
 pub fn part(name: &str) -> Result<ImagePart, String> {

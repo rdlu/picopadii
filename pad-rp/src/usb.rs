@@ -1,10 +1,10 @@
-//! The glue between `pad_identity` and embassy-usb: the device of the
+//! The glue between `padii_identity` and embassy-usb: the device of the
 //! mode of this boot, built from the identity's data, and its EP0
 //! answers.
 //!
-//! **The HID descriptors come from pad-identity, not from embassy-usb's
+//! **The HID descriptors come from padii-identity, not from embassy-usb's
 //! HID class.** That class writes its own HID descriptor (`bcdHID` 1.10;
-//! pad-identity writes 1.11, the version of the spec the identities
+//! padii-identity writes 1.11, the version of the spec the identities
 //! follow) and answers the class requests its own way. With our own
 //! interfaces and handler, the configuration descriptor on the wire is
 //! `Descriptors::write_config` byte for byte, the same bytes the host
@@ -22,8 +22,8 @@ use embassy_sync::signal::Signal;
 use embassy_usb::control::{InResponse, OutResponse, Recipient, Request, RequestType};
 use embassy_usb::driver::{Direction, EndpointAddress};
 use embassy_usb::{Builder, Config, FunctionBuilder, UsbVersion};
-use pad_identity::descriptors::{Descriptors, EndpointKind, Interface};
-use pad_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
+use padii_identity::descriptors::{Descriptors, EndpointKind, Interface};
+use padii_identity::hid::{DT_HID, DT_REPORT, GET_IDLE, GET_PROTOCOL, GET_REPORT, SET_IDLE, SET_PROTOCOL, SET_REPORT};
 
 /// The embassy-rp driver in the capture's wrapper (`capture::driver`).
 pub type UsbDriver = crate::capture::driver::Driver<Driver<'static, USB>>;
@@ -148,14 +148,14 @@ fn add_interface(
     if n == 0
         && let Some(set) = d.ms_os_20
     {
-        let cap = pad_identity::channel::bos_platform_capability(set.len());
-        alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
+        let cap = padii_identity::channel::bos_platform_capability(set.len());
+        alt.bos_capability(padii_identity::channel::CAPABILITY_PLATFORM, &cap);
     }
     // The config identity's (no input mode uses it yet). After the
     // MS OS 2.0 capability, as `Descriptors::write_bos` writes it.
     if n == 0 && d.webusb {
-        let cap = pad_identity::config::webusb_platform_capability();
-        alt.bos_capability(pad_identity::channel::CAPABILITY_PLATFORM, &cap);
+        let cap = padii_identity::config::webusb_platform_capability();
+        alt.bos_capability(padii_identity::channel::CAPABILITY_PLATFORM, &cap);
     }
     let (mut ep_in, mut ep_out) = (None, None);
     for e in i.endpoints {
@@ -298,7 +298,7 @@ const REPORT_FEATURE: u8 = 3;
 /// - the Switch 2 Pro: its vendor requests to the device (`C0 02`,
 ///   `C0 03`, `40 04`; `crate::switch2_pro`), before the channel's;
 /// - XInput and XInput++: the capabilities requests, xpad's probe
-///   request among them (`pad_identity::xinput::capabilities`);
+///   request among them (`padii_identity::xinput::capabilities`);
 /// - the HID modes, on interface 0: GET_DESCRIPTOR of the report
 ///   descriptor and of the HID descriptor (HID 1.11 §7.1), and the class
 ///   requests (§7.2). GET_REPORT gives the input report sent last;
@@ -309,7 +309,7 @@ const REPORT_FEATURE: u8 = 3;
 ///   nothing: the pad sends on change (idle 0) and the keyboard's report
 ///   is the boot report in both protocols;
 /// - the PS3: GET_REPORT and SET_REPORT of its feature reports
-///   (`pad_identity::ps3::Features`; design §5.4), and its output report
+///   (`padii_identity::ps3::Features`; design §5.4), and its output report
 ///   as feedback (the rumble).
 ///
 /// One handler: embassy-usb takes four.
@@ -321,14 +321,14 @@ pub struct Requests {
     protocol: u8,
     /// The PS3's feature reports. A bus reset keeps them, as a pad that
     /// stays powered does.
-    ps3: pad_identity::ps3::Features,
+    ps3: padii_identity::ps3::Features,
 }
 
 impl Requests {
     /// `uid`: the flash's unique ID, for the PS3's Bluetooth address
     /// (the same as the Switch Pro's).
     pub const fn new(mode: Mode, uid: [u8; 8]) -> Self {
-        let ps3 = pad_identity::ps3::Features::new(pad_identity::switch_pro::address_from_uid(uid));
+        let ps3 = padii_identity::ps3::Features::new(padii_identity::switch_pro::address_from_uid(uid));
         Self { mode, idle: 0, protocol: 1, ps3 }
     }
 
@@ -365,12 +365,12 @@ fn is_hid(mode: Mode, req: &Request) -> bool {
 /// A vendor request to the device: the control channel's (every mode
 /// but learn mode), and the MS OS 2.0 descriptor set's (the identities
 /// with the vendor interface).
-fn setup(req: &Request, dir_in: bool, length: u16) -> Option<pad_proto::ep0::Setup> {
+fn setup(req: &Request, dir_in: bool, length: u16) -> Option<padii_proto::ep0::Setup> {
     if req.request_type != RequestType::Vendor || req.recipient != Recipient::Device {
         return None;
     }
-    let request_type = if dir_in { pad_proto::usb::REQUEST_TYPE_IN } else { pad_proto::usb::REQUEST_TYPE_OUT };
-    Some(pad_proto::ep0::Setup { request_type, request: req.request, value: req.value, index: req.index, length })
+    let request_type = if dir_in { padii_proto::usb::REQUEST_TYPE_IN } else { padii_proto::usb::REQUEST_TYPE_OUT };
+    Some(padii_proto::ep0::Setup { request_type, request: req.request, value: req.value, index: req.index, length })
 }
 
 impl Requests {
@@ -404,8 +404,8 @@ impl Requests {
             return Some(InResponse::Accepted(&buf[..n.min(usize::from(s.length))]));
         }
         let d = self.mode.descriptors();
-        if s.request == pad_identity::channel::MS_OS_20_VENDOR_CODE
-            && s.index == pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
+        if s.request == padii_identity::channel::MS_OS_20_VENDOR_CODE
+            && s.index == padii_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
             && let Some(set) = d.ms_os_20
         {
             let out = buf.get_mut(..set.len())?;
@@ -448,9 +448,9 @@ impl embassy_usb::Handler for Requests {
     fn configured(&mut self, configured: bool) {
         crate::wake::count_configured(configured);
         crate::capture::event(if configured {
-            pad_proto::capture::Event::Configured
+            padii_proto::capture::Event::Configured
         } else {
-            pad_proto::capture::Event::Deconfigured
+            padii_proto::capture::Event::Deconfigured
         });
         if !configured {
             crate::link::FRONT.lock(|f| f.borrow_mut().reset());
@@ -478,7 +478,7 @@ impl embassy_usb::Handler for Requests {
                     None => InResponse::Rejected,
                 });
             }
-            let reply = pad_identity::xinput::capabilities(req.request, req.value, req.index)?;
+            let reply = padii_identity::xinput::capabilities(req.request, req.value, req.index)?;
             let out = buf.get_mut(..reply.len())?;
             out.copy_from_slice(reply);
             return Some(InResponse::Accepted(out));
@@ -504,7 +504,7 @@ impl embassy_usb::Handler for Requests {
             }
             (RequestType::Class, GET_REPORT) if high == REPORT_FEATURE && self.mode == Mode::Ps3 => {
                 let [id, _] = req.value.to_le_bytes();
-                let mut reply = [0u8; pad_identity::ps3::FEATURE_MAX];
+                let mut reply = [0u8; padii_identity::ps3::FEATURE_MAX];
                 self.ps3.get(id, &mut reply).and_then(|n| {
                     // Cut to wLength (GIMX answers wLength bytes).
                     let n = n.min(usize::from(req.length));
@@ -565,7 +565,7 @@ impl embassy_usb::Handler for Requests {
             SET_REPORT => {
                 if self.mode == Mode::Keyboard
                     && high == REPORT_OUTPUT
-                    && let Some(fb) = pad_identity::keyboard::feedback(data)
+                    && let Some(fb) = padii_identity::keyboard::feedback(data)
                 {
                     snapshot::publish(|s| s.host_leds = fb.led.unwrap_or(0));
                 }
@@ -583,7 +583,7 @@ impl embassy_usb::Handler for Requests {
                 }
                 if self.mode == Mode::Ps3
                     && high == REPORT_OUTPUT
-                    && let Some(fb) = pad_identity::ps3::feedback(data)
+                    && let Some(fb) = padii_identity::ps3::feedback(data)
                     && let Some(r) = fb.rumble
                 {
                     snapshot::publish(|s| s.rumble = r);

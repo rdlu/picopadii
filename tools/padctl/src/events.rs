@@ -2,7 +2,7 @@
 //! one, and sums up `queued_us` (design §8.10) for the down and the up
 //! edges apart.
 
-use pad_proto::msg::{EventKind, InputEdge};
+use padii_proto::msg::{EventKind, InputEdge};
 
 /// The `queued_us` of the edges of one direction.
 #[derive(Default)]

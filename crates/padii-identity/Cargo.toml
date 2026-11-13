@@ -1,0 +1,15 @@
+[package]
+name = "padii-identity"
+description = "USB identities as bytes: descriptors, report encoders, feedback decoders. no_std, no USB stack types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+padii-core.workspace = true
+aes.workspace = true
+
+[lints]
+workspace = true

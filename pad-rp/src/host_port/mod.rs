@@ -182,7 +182,7 @@ fn publish_view() {
         v.rate = r.rate;
         v.firmware = r.firmware;
         v.added = added;
-        v.relay = added == pad_config::Added::Relay && mode::active() == mode::Mode::SwitchPro;
+        v.relay = added == padii_config::Added::Relay && mode::active() == mode::Mode::SwitchPro;
         v.fresh = fresh;
         v.live = r.input.map(|(buttons, sticks)| host_view::live_of(buttons, sticks, gyro));
         v

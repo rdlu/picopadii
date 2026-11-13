@@ -166,7 +166,7 @@ impl Service {
             let bad = |_| Error::with_text(Code::Invalid);
             match s.section {
                 SectionRef::Global => {
-                    let g = decode_section::<pad_config::GlobalRecord>(bytes).map_err(|_| bad(()))?;
+                    let g = decode_section::<padii_config::GlobalRecord>(bytes).map_err(|_| bad(()))?;
                     let g = g.resolve(env.model).map_err(|e| Error::from_config(&e))?;
                     cfg.edit_global(|x| *x = g);
                     h.runtime = true;

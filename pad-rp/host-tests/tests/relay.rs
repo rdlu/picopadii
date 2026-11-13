@@ -5,8 +5,6 @@
 
 #![cfg(feature = "host-port")]
 
-use pad_config::Added;
-use pad_identity::switch_pro::Calibration;
 use pad_rp_host_tests::board::MODEL;
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::handoff::{self, Handoff, LEN};
@@ -15,6 +13,8 @@ use pad_rp_host_tests::relay::{
     CAL_WAIT_MS, CalBox, CalRead, FRESH_MS, Pick, Picker, ReportBox, RumbleBox, SeqLock, carries, carry_back, hold_spi,
     plug_in, port_runs, replaces, restart_for,
 };
+use padii_config::Added;
+use padii_identity::switch_pro::Calibration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 

@@ -2,17 +2,17 @@
 //! §6.8.8, step 4): the choice of the game screen, the pressed inputs
 //! from the pipeline's output, the long labels in the history, the
 //! splash's timing, and the fallback on bad data. The labels and the
-//! screen part are pad-proto's golden fixtures.
+//! screen part are padii-proto's golden fixtures.
 
-use pad_config::images::{ActionPlace, ActionRecord, LabelsRecord, ScreenRecord, encode_labels, encode_screen};
-use pad_core::{Buttons, Dpad};
 use pad_rp_host_tests::game_view::*;
-use pad_screen::game::{GameData, GameFrame, GameIcon, GameScreen, INPUT_DPAD, InputSet, LabelError};
-use pad_screen::{FrameBuffer, History, Names};
+use padii_config::images::{ActionPlace, ActionRecord, LabelsRecord, ScreenRecord, encode_labels, encode_screen};
+use padii_core::{Buttons, Dpad};
+use padii_screen::game::{GameData, GameFrame, GameIcon, GameScreen, INPUT_DPAD, InputSet, LabelError};
+use padii_screen::{FrameBuffer, History, Names};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -126,13 +126,13 @@ fn the_pressed_inputs_come_from_the_pipelines_output() {
 /// JUMP pressed inverts its box; the history shows "Jump" and "Map".
 #[test]
 fn a_frame_shows_the_long_labels_in_the_history() {
-    use pad_boards::Platform;
-    use pad_boards::haute42_cosmox::{BOARD, S16};
+    use padii_boards::Platform;
+    use padii_boards::haute42_cosmox::{BOARD, S16};
     let silksong = fixture("labels-silksong.cbor");
     let images = fixture("screen-images.cbor");
     let parts = decode(&silksong, &images).unwrap();
     let placement = PlaceCache::default().get((Source::Slot(0), 0), &parts).unwrap();
-    let theme = **pad_screen::themes::by_id("modern-b").as_ref().unwrap();
+    let theme = **padii_screen::themes::by_id("modern-b").as_ref().unwrap();
     let names = Names::Platform(Platform::Xbox);
     let s = GameScreen::new(&BOARD, &S16, theme, names);
     let data = GameData {
@@ -163,7 +163,7 @@ fn a_frame_shows_the_long_labels_in_the_history() {
     assert!(band(&idle) != band(&named), "the history shows the labels");
     let mut want = FrameBuffer::new();
     s.draw_history(&mut want, &h, &parts.actions).unwrap();
-    assert_eq!(band(&idle), band(&want), "the band is pad-screen's labelled history");
+    assert_eq!(band(&idle), band(&want), "the band is padii-screen's labelled history");
 }
 
 // --- the splash ---------------------------------------------------------------

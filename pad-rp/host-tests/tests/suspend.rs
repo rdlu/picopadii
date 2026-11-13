@@ -2,12 +2,12 @@
 //! grace time, back at the resume, and the wake sign over the dark
 //! state: once per event, for its time, then dark again.
 
-use pad_boards::haute42_cosmox::S16;
-use pad_core::{Action, Buttons, PinMap};
-use pad_lights::KeySet;
 use pad_rp_host_tests::layer::Message;
 use pad_rp_host_tests::lights_input::{KeyActions, wake_sign};
 use pad_rp_host_tests::suspend::{BLINK_HALF_MS, BLINKS, GRACE_MS, Marks, SIGN_MS, Shown, Sign, SuspendView};
+use padii_boards::haute42_cosmox::S16;
+use padii_core::{Action, Buttons, PinMap};
+use padii_lights::KeySet;
 
 const NONE: Marks = Marks { sent: 0, refused: 0, off: 0 };
 
@@ -91,9 +91,9 @@ fn the_wake_banners_fit_in_every_theme() {
     for sign in [Sign::Sent, Sign::Refused, Sign::Off] {
         let (title, value) = Message::Wake(sign).text();
         assert_eq!(title, "Wake");
-        for theme in pad_screen::themes::THEMES {
-            let mut fb = pad_screen::FrameBuffer::new();
-            assert!(pad_screen::draw_banner(&mut fb, theme, title, &value).unwrap(), "{} {sign:?}", theme.id);
+        for theme in padii_screen::themes::THEMES {
+            let mut fb = padii_screen::FrameBuffer::new();
+            assert!(padii_screen::draw_banner(&mut fb, theme, title, &value).unwrap(), "{} {sign:?}", theme.id);
         }
     }
 }

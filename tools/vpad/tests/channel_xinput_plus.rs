@@ -27,7 +27,7 @@ fn xinput_plus_with_the_channel_interface() {
     let mut vpad = Vpad::start("xinput-plus");
     let node = vpad.wait_node("1209", "0005", &before);
     let usb = check_device(&node);
-    let d = &pad_identity::xinput_plus::DESCRIPTORS;
+    let d = &padii_identity::xinput_plus::DESCRIPTORS;
     assert_eq!(d.interfaces.len(), 2, "the gamepad and the vendor interface");
     assert_eq!(interface_driver(&usb, 0).as_deref(), Some("xpad"));
     assert_eq!(interface_driver(&usb, 1), None, "interface 1: no driver");

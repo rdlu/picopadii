@@ -8,12 +8,12 @@
 //! others, but the profile does not map it: in learn mode it is bit 14,
 //! in the game modes it sends nothing.
 
-use pad_boards::KeyId;
-use pad_core::{Action, Buttons, Dpad, Frame, PinMap, PinSample, Pipeline, SocdMode};
-use pad_identity::learn;
 use pad_rp_host_tests::board::{self, keys};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::profile::{self, BOOT_KEYS, DEFAULT_MODE, boot_mode};
+use padii_boards::KeyId;
+use padii_core::{Action, Buttons, Dpad, Frame, PinMap, PinSample, Pipeline, SocdMode};
+use padii_identity::learn;
 
 /// The M0 `board::PIN_MAP`, by GPIO, as it was written by hand.
 const M0_PIN_MAP: PinMap = PinMap::empty()
@@ -250,7 +250,7 @@ fn the_arm_marker_arms_the_next_plug_in() {
 /// profile's map.
 #[test]
 fn learn_mode_has_no_pin_map() {
-    use pad_core::{Frame, Pipeline};
+    use padii_core::{Frame, Pipeline};
     for mode in Mode::ALL {
         let want: &PinMap = if mode == Mode::Learn { &PinMap::empty() } else { &profile::PIN_MAP };
         assert_eq!(profile::pin_map_for(mode), want, "{mode:?}");
@@ -263,5 +263,5 @@ fn learn_mode_has_no_pin_map() {
     assert_eq!(frame, Frame::default());
     let mut out = [0u8; pad_rp_host_tests::mode::MAX_REPORT];
     let n = Mode::Learn.encode(&frame, sample, &mut out);
-    assert_eq!(&out[..n], &pad_identity::learn::encode(all));
+    assert_eq!(&out[..n], &padii_identity::learn::encode(all));
 }

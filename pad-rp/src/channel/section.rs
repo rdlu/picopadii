@@ -9,7 +9,7 @@ use super::*;
 /// active one). `None` for another section, a record that does not
 /// decode or resolve, or one from a newer firmware: those go out as
 /// stored.
-fn full_record(id: SectionId, bytes: &[u8], model: &pad_boards::Model, buf: &mut [u8]) -> Option<usize> {
+fn full_record(id: SectionId, bytes: &[u8], model: &padii_boards::Model, buf: &mut [u8]) -> Option<usize> {
     let newer = |v: Option<u16>| v.is_some_and(|v| v > SCHEMA_VERSION);
     match id {
         SectionId::Profile(s) => {
@@ -36,7 +36,7 @@ impl Service {
         out: &mut [u8],
     ) -> Result<Reply2, Error> {
         // The section's bytes go into `out` after the frame's room.
-        const AT: usize = pad_proto::MAX_FRAME_LEN;
+        const AT: usize = padii_proto::MAX_FRAME_LEN;
         let room = out.len().saturating_sub(AT);
         let buf = &mut out[AT..];
         let n = match g.section {

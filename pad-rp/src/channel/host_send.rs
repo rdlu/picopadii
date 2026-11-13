@@ -5,7 +5,7 @@
 //! `RelayDelay` (2026-11-12), the relay's delays. In the `host-port` build
 //! only.
 
-use pad_proto::{Code, Error, HostControlReply, HostSendReply, HostSwitch, HostSwitchReply, RelayDelayReply};
+use padii_proto::{Code, Error, HostControlReply, HostSendReply, HostSwitch, HostSwitchReply, RelayDelayReply};
 
 /// The host task's side of `HostSend` (2026-11-07; `host_port.rs` in the
 /// firmware, a fake in the host tests). The config service gives the bytes
@@ -20,7 +20,7 @@ pub trait HostLink: Sync {
     fn poll_done(&self, cx: &mut core::task::Context<'_>) -> core::task::Poll<HostSendReply>;
     /// Gives a control transfer to the host task. `Some`: the reply at
     /// once, nothing on the bus (no device, bad request, busy).
-    fn submit_control(&self, control: &pad_proto::HostControl<'_>) -> Option<HostControlReply>;
+    fn submit_control(&self, control: &padii_proto::HostControl<'_>) -> Option<HostControlReply>;
     /// The reply of the transfer that [`HostLink::submit_control`] took,
     /// when it ends. The driver ends each stage in bounded time (500 ms),
     /// or the detach ends it.
@@ -54,7 +54,7 @@ pub(super) async fn send(link: &dyn HostLink, bytes: &[u8]) -> HostSendReply {
 
 /// `HostControl`: gives `control` to the host task and waits for the
 /// transfer's reply.
-pub(super) async fn control(link: &dyn HostLink, control: &pad_proto::HostControl<'_>) -> HostControlReply {
+pub(super) async fn control(link: &dyn HostLink, control: &padii_proto::HostControl<'_>) -> HostControlReply {
     match link.submit_control(control) {
         None => core::future::poll_fn(|cx| link.poll_control(cx)).await,
         Some(r) => r,

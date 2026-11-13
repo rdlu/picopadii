@@ -24,6 +24,6 @@ fn hid_with_the_channel_interface() {
     assert_eq!(hid_driver_of(&node).as_deref(), Some("hid-generic"));
     assert_eq!(interface_driver(&usb, 0).as_deref(), Some("usbhid"));
     assert_eq!(interface_driver(&usb, 1), None, "interface 1: no driver");
-    check_channel(&usb, &pad_identity::hid_gamepad::DESCRIPTORS, "hid_with_the_channel_interface");
+    check_channel(&usb, &padii_identity::hid_gamepad::DESCRIPTORS, "hid_with_the_channel_interface");
     vpad.hold("quit");
 }

@@ -1,8 +1,8 @@
 //! The relay's delays (2026-11-12, `pad-rp/src/relay_delay.rs`): core 0's
 //! clock of the copies, the box to core 1, the reset.
 
-use pad_proto::relay_delay::Delays;
 use pad_rp_host_tests::relay_delay::{DelayBox, DelayClock};
+use padii_proto::relay_delay::Delays;
 
 /// A copy that came at 1000 µs goes to the endpoint at 1300 µs and to the
 /// host at 7300 µs: 300 µs and 6.3 ms.

@@ -4,16 +4,16 @@
 //! view, and the Fn key from the model (`config::fn_setup`) through the
 //! pipeline.
 
-use pad_boards::KeyId;
-use pad_boards::haute42_cosmox::S13;
-use pad_config::*;
-use pad_core::{Action, Buttons, DpadMode, Frame, KeyPass, Opened, PinSample, Pipeline, SocdMode, SystemKeys};
 use pad_rp_host_tests::board::{self, MODEL, keys};
 use pad_rp_host_tests::config::{self, Config, FALLBACK_COMBO_MS};
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::{Entry, MenuPage};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
+use padii_boards::haute42_cosmox::S13;
+use padii_config::*;
+use padii_core::{Action, Buttons, DpadMode, Frame, KeyPass, Opened, PinSample, Pipeline, SocdMode, SystemKeys};
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 const QUICK: Page = Page::Keys(Which::Quick);
@@ -799,7 +799,7 @@ fn texts() {
 
 // --- the Fn key from the model -------------------------------------------------
 
-fn pin(model: &pad_boards::Model, k: KeyId) -> u64 {
+fn pin(model: &padii_boards::Model, k: KeyId) -> u64 {
     1 << model.key(k).unwrap().gpio
 }
 
@@ -832,7 +832,7 @@ fn fn_setup_from_the_model_and_the_globals() {
     let s = config::fn_setup(&cfg.global, &cfg.profile, &MODEL);
     assert_eq!((s.tap, s.hold_us), (Action::Button(Buttons::NORTH), 5_000_000));
     // Learn mode: no Fn key, every key reaches the host.
-    assert_eq!(cfg.runtime(&MODEL, Mode::Learn).fn_setup, pad_core::FnSetup::NONE);
+    assert_eq!(cfg.runtime(&MODEL, Mode::Learn).fn_setup, padii_core::FnSetup::NONE);
 }
 
 /// The input loop's passes with the factory S16 config.
@@ -1035,11 +1035,11 @@ fn the_fn_key_shows_on_the_key_map_and_never_reaches_the_host() {
     for t in [0, 1000, 2_000_000, 2_999_000] {
         let (pass, f, s) = lp.run(&[keys::TURBO], t, false);
         assert_eq!((f.buttons, pass.game), (Buttons::NONE, PinSample(0)), "{t}");
-        assert_eq!(pad_screen::key_mask(&MODEL, s.0) >> turbo & 1, 1, "{t}: the key map");
+        assert_eq!(padii_screen::key_mask(&MODEL, s.0) >> turbo & 1, 1, "{t}: the key map");
     }
     // Released before the hold time but after the tap time (round 12:
     // 300 ms): no tap, and the key map lets go.
     let (pass, f, s) = lp.run(&[], 3_000_000 - 1, false);
     assert!(!pass.tapped);
-    assert_eq!((f.buttons, pad_screen::key_mask(&MODEL, s.0) >> turbo & 1), (Buttons::NONE, 0));
+    assert_eq!((f.buttons, padii_screen::key_mask(&MODEL, s.0) >> turbo & 1), (Buttons::NONE, 0));
 }

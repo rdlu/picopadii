@@ -2,7 +2,7 @@
 //! (`pad-rp/src/main.rs`, `input_task`) and the config service of core 1
 //! (`pad-rp/src/config_service.rs`, `run`), on the firmware's own pure
 //! modules (`pad-rp-host-tests`: `config`, `layer`, `menu`, `channel`,
-//! `zen`) and pad-core's `Pipeline` and `SystemKeys`.
+//! `zen`) and padii-core's `Pipeline` and `SystemKeys`.
 //!
 //! [`Pad::step`] is one pass of each: core 0 debounces the held pins,
 //! runs the Fn key's gesture engine and the pin map (the frame for the
@@ -29,9 +29,6 @@
 //!   the empty store, with no re-enumeration ([`Pad::reboot`]).
 
 use crate::channel::{Lock, RamFlash, RamStore, random};
-use pad_config::MAX_PROFILES;
-use pad_core::{Frame, PinMap, PinSample, Pipeline, SystemKeys};
-use pad_proto::msg::EventKind;
 use pad_rp_host_tests::board::{self, MODEL};
 use pad_rp_host_tests::channel::{
     self, Actions, After, DownActions, Env, FrontLock, HelloInfo, HelloName, OUT_LEN, RawEdge, Service, Watch,
@@ -41,7 +38,10 @@ use pad_rp_host_tests::front::Now;
 use pad_rp_host_tests::layer::{self, Ctx, Layer, Message, Open, Outcome};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::{profile, zen};
-use pad_store::{RP2040_REGION, Store};
+use padii_config::MAX_PROFILES;
+use padii_core::{Frame, PinMap, PinSample, Pipeline, SystemKeys};
+use padii_proto::msg::EventKind;
+use padii_store::{RP2040_REGION, Store};
 use std::sync::LazyLock;
 
 /// While Start is held on the menu's BOOTSEL confirmation or a menu key
@@ -51,7 +51,7 @@ const HOLD_TICK_MS: u64 = 20;
 /// The theme IDs of the firmware's build, in order (the theme key cycles
 /// them).
 static THEMES: LazyLock<Vec<&'static str>> =
-    LazyLock::new(|| pad_screen::themes::THEMES.iter().map(|t| t.id).take(16).collect());
+    LazyLock::new(|| padii_screen::themes::THEMES.iter().map(|t| t.id).take(16).collect());
 
 /// The pad: core 0's input state, the hand-offs between the cores, and
 /// core 1's config.
@@ -445,7 +445,7 @@ impl Pad {
 }
 
 /// The model key wired to GPIO `gpio`.
-fn key_at(gpio: u32) -> Option<pad_boards::KeyId> {
+fn key_at(gpio: u32) -> Option<padii_boards::KeyId> {
     MODEL.keys.iter().find(|k| u32::from(k.gpio) == gpio).map(|k| k.id)
 }
 

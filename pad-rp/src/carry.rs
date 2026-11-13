@@ -33,12 +33,12 @@
 //! Pure: no hardware types. The host tests include this file.
 
 use crate::host_record::{Device, input_endpoint};
-use pad_config::crc::Crc32;
-use pad_identity::switch_pro::decode::DeviceInfo;
-use pad_identity::switch_pro::host::Learned;
-use pad_proto::HostAdoptFailure;
-use pad_proto::host::{HostFailure, HostSpeed};
-use pad_proto::host_trace::HostAnswer;
+use padii_config::crc::Crc32;
+use padii_identity::switch_pro::decode::DeviceInfo;
+use padii_identity::switch_pro::host::Learned;
+use padii_proto::HostAdoptFailure;
+use padii_proto::host::{HostFailure, HostSpeed};
+use padii_proto::host_trace::HostAnswer;
 
 pub const MAGIC: u32 = u32::from_le_bytes(*b"PCCS");
 /// The layout's version.

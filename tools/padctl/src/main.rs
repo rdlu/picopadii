@@ -46,17 +46,17 @@
 //! `PADP`, and claims no interface: the kernel
 //! driver of interface 0 stays bound (src/usbfs.rs).
 
-use pad_client::{Client, ClientError, PadInfo, Progress, Restarted, RestoreOptions, Verdict, mode_name, random_u16};
-use pad_proto::InputMode;
-use pad_proto::msg::{Cap, RestartTarget, status_flags};
-use pad_proto::secret::SecretKind;
-use pad_proto::session::Seq;
 use padctl::find::{self, BOOTSEL_ID, BOOTSEL_ID_RP2350, Candidate};
 use padctl::global;
 use padctl::usbfs::UsbDev;
 use padctl::{
     capture, config_backup, events, game, host, host_switch, images, macros, preset, profile, secret, status, variant,
 };
+use padii_client::{Client, ClientError, PadInfo, Progress, Restarted, RestoreOptions, Verdict, mode_name, random_u16};
+use padii_proto::InputMode;
+use padii_proto::msg::{Cap, RestartTarget, status_flags};
+use padii_proto::secret::SecretKind;
+use padii_proto::session::Seq;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -283,7 +283,7 @@ fn find_pad(sys: &Path) -> Result<Found, String> {
         1 => Ok(found.pop().unwrap()),
         0 if candidates.is_empty() => Err(format!(
             "no pad found: none of {} is on the bus",
-            pad_proto::usb::IDENTITIES
+            padii_proto::usb::IDENTITIES
                 .iter()
                 .map(|i| format!("{:04x}:{:04x}", i.0, i.1))
                 .collect::<Vec<_>>()
@@ -609,7 +609,7 @@ fn image_get(sys: &Path, part: &str, target: &str, file: &str) -> Result<(), Str
         .open(file)
         .map_err(|e| format!("{file}: {e} (padctl never overwrites a file: give a new name)"))?;
     std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("{file}: {e}"))?;
-    println!("{part} {target}: {} bytes, CRC-32 {:#010x}, into {file}", bytes.len(), pad_proto::crc32(&bytes));
+    println!("{part} {target}: {} bytes, CRC-32 {:#010x}, into {file}", bytes.len(), padii_proto::crc32(&bytes));
     Ok(())
 }
 
@@ -650,7 +650,7 @@ fn macros_get(sys: &Path, target: &str, file: Option<&str>) -> Result<(), String
         println!("macros {target}: none");
         return Ok(());
     }
-    println!("macros {target}: {} bytes, CRC-32 {:#010x}", bytes.len(), pad_proto::crc32(&bytes));
+    println!("macros {target}: {} bytes, CRC-32 {:#010x}", bytes.len(), padii_proto::crc32(&bytes));
     for l in macros::lines(&bytes)? {
         println!("  {l}");
     }
@@ -682,7 +682,7 @@ fn macros_put(sys: &Path, target: &str, file: Option<&str>) -> Result<(), String
     if read.is_empty() {
         println!("macros {target}: none");
     } else {
-        println!("macros {target}: {} bytes, CRC-32 {:#010x}", read.len(), pad_proto::crc32(&read));
+        println!("macros {target}: {} bytes, CRC-32 {:#010x}", read.len(), padii_proto::crc32(&read));
         for l in macros::lines(&read)? {
             println!("  {l}");
         }
@@ -731,7 +731,7 @@ fn variant_get(sys: &Path, n: &str, file: Option<&str>) -> Result<(), String> {
         println!("variant {id}: none");
         return Ok(());
     }
-    println!("variant {id}: {} bytes, CRC-32 {:#010x}", bytes.len(), pad_proto::crc32(&bytes));
+    println!("variant {id}: {} bytes, CRC-32 {:#010x}", bytes.len(), padii_proto::crc32(&bytes));
     for l in variant::lines(&bytes)? {
         println!("  {l}");
     }
@@ -765,7 +765,7 @@ fn variant_put(sys: &Path, n: &str, file: Option<&str>) -> Result<(), String> {
         println!("variant {id}: none (on the flash)");
         return Ok(());
     }
-    println!("variant {id}: {} bytes, CRC-32 {:#010x} (on the flash)", read.len(), pad_proto::crc32(&read));
+    println!("variant {id}: {} bytes, CRC-32 {:#010x} (on the flash)", read.len(), padii_proto::crc32(&read));
     for l in variant::lines(&read)? {
         println!("  {l}");
     }
@@ -831,7 +831,7 @@ fn events(sys: &Path, secs: f64) -> Result<(), String> {
         let b = f.client.events(&f.info, since).map_err(|e| format!("Events: {e}"))?;
         for e in b.events.iter() {
             println!("{}", events::line(e.seq, e.time_us, e.kind.as_ref()));
-            if let Some(pad_proto::msg::EventKind::Input(i)) = &e.kind {
+            if let Some(padii_proto::msg::EventKind::Input(i)) = &e.kind {
                 if i.down { down.add(i) } else { up.add(i) }
             }
         }
@@ -1014,7 +1014,7 @@ fn host_send(sys: &Path, words: &[&str]) -> Result<(), String> {
     }
     let r = f.client.host_send(&f.info, &mut seq, &bytes).map_err(|e| format!("HostSend: {}", global::explain(&e)))?;
     println!("{}", host::send_line(&r));
-    if r.result == Some(pad_proto::host::HostSendResult::Sent) {
+    if r.result == Some(padii_proto::host::HostSendResult::Sent) {
         Ok(())
     } else {
         Err("the device did not get the bytes".into())
@@ -1032,7 +1032,7 @@ fn host_control(sys: &Path, words: &[&str]) -> Result<(), String> {
                     flash the host-port build"
             .into());
     }
-    let req = pad_proto::host::HostControl {
+    let req = padii_proto::host::HostControl {
         request_type: c.request_type,
         request: c.request,
         value: c.value,
@@ -1045,7 +1045,7 @@ fn host_control(sys: &Path, words: &[&str]) -> Result<(), String> {
     for line in host::control_lines(&r) {
         println!("{line}");
     }
-    if r.result == Some(pad_proto::host::HostControlResult::Done) {
+    if r.result == Some(padii_proto::host::HostControlResult::Done) {
         Ok(())
     } else {
         Err("the control transfer did not end".into())
@@ -1057,7 +1057,7 @@ fn host_control(sys: &Path, words: &[&str]) -> Result<(), String> {
 /// capability, 2026-11-07).
 fn host_rumble(sys: &Path, words: &[&str]) -> Result<(), String> {
     let rumble = host_switch::parse_rumble(words)?;
-    let r = switch_request(sys, &pad_proto::HostSwitch { rumble: Some(rumble), auto: None })?;
+    let r = switch_request(sys, &padii_proto::HostSwitch { rumble: Some(rumble), auto: None })?;
     println!("rumble set: {}; the Switch host: {}", host_switch::hex(&rumble), host_switch::state_line(&r));
     Ok(())
 }
@@ -1075,7 +1075,7 @@ fn host_handshake(sys: &Path, word: &str) -> Result<(), String> {
 }
 
 /// One `HostSwitch` request.
-fn switch_request(sys: &Path, req: &pad_proto::HostSwitch) -> Result<pad_proto::HostSwitchReply, String> {
+fn switch_request(sys: &Path, req: &padii_proto::HostSwitch) -> Result<padii_proto::HostSwitchReply, String> {
     let (mut f, mut seq) = open_config(sys)?;
     if !f.info.has(Cap::HostSwitch) {
         return Err("this firmware has no Switch host (no HostSwitch capability): flash the host-port build".into());
@@ -1096,9 +1096,9 @@ fn host_watch(sys: &Path, seconds: Option<&str>) -> Result<(), String> {
     if !f.info.has(Cap::HostPort) {
         return Err("this firmware has no host port (no HostPort capability): flash the host-port build".into());
     }
-    let mut before: Option<pad_proto::HostPortReply> = None;
-    let mut switch_before: Option<pad_proto::HostSwitchReply> = None;
-    let read = pad_proto::HostSwitch::default();
+    let mut before: Option<padii_proto::HostPortReply> = None;
+    let mut switch_before: Option<padii_proto::HostSwitchReply> = None;
+    let read = padii_proto::HostSwitch::default();
     // A read can fail once while another padctl uses the channel (a send
     // in a second terminal): print it and read again; five in a row end it.
     let mut failed = 0;
@@ -1143,7 +1143,7 @@ fn host_port(sys: &Path) -> Result<(), String> {
     if f.info.has(Cap::HostSwitch) {
         let s = f
             .client
-            .host_switch(&f.info, &mut seq, &pad_proto::HostSwitch::default())
+            .host_switch(&f.info, &mut seq, &padii_proto::HostSwitch::default())
             .map_err(|e| format!("HostSwitch: {}", global::explain(&e)))?;
         print!("{}", host_switch::show(&s));
     }

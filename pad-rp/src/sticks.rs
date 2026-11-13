@@ -7,7 +7,7 @@
 //! round-robin mask in channel order, so the burst holds the values in
 //! ascending channel order: [`Plan`] gives the place of each axis in
 //! it. [`Sticks`] turns a burst into the left and the right stick with
-//! `pad_core::analog` (the centre, the inversion, the dead zone).
+//! `padii_core::analog` (the centre, the inversion, the dead zone).
 //!
 //! On a board with no stick (the COSMOX), the plan is empty and nothing
 //! of this runs: the input loop tests [`crate::board::HAS_STICKS`], a
@@ -17,8 +17,8 @@
 //! `pad-rp/host-tests` include this file and check it with the boards
 //! that have sticks.
 
-use pad_boards::{Stick, StickSide};
-use pad_core::analog::{AnalogStick, Tuning};
+use padii_boards::{Stick, StickSide};
+use padii_core::analog::{AnalogStick, Tuning};
 
 /// The most channels in a burst: two sticks of two axes. The ADC FIFO
 /// keeps the first values of a burst, and it has four places on the
@@ -41,7 +41,7 @@ pub struct Plan {
 
 impl Plan {
     /// The plan of `sticks`. A board file has at most one stick on each
-    /// side (`pad-boards` checks it), so at most two.
+    /// side (`padii-boards` checks it), so at most two.
     pub const fn of(sticks: &[Stick]) -> Plan {
         assert!(sticks.len() <= 2, "more than two sticks");
         let mut mask = 0u16;

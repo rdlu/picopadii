@@ -1,5 +1,5 @@
 //! The Switch 2 Pro identity on core 0 (M4 part B, unverified: design
-//! §5.2): one [`pad_identity::switch2_pro::Switch2Pro`] that three
+//! §5.2): one [`padii_identity::switch2_pro::Switch2Pro`] that three
 //! places feed and the input loop reads.
 //!
 //! - **The commands** ([`commands`], a task): a command from the bulk OUT
@@ -21,8 +21,8 @@ use crate::usb::{EpIn, EpOut};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_usb::driver::{Endpoint as _, EndpointIn as _, EndpointOut as _};
-use pad_core::Frame;
-use pad_identity::switch2_pro::{self, COMMAND_MAX, DESCRIPTORS, REPLY_MAX, REPORT_LEN, Switch2Pro};
+use padii_core::Frame;
+use padii_identity::switch2_pro::{self, COMMAND_MAX, DESCRIPTORS, REPLY_MAX, REPORT_LEN, Switch2Pro};
 
 static STATE: Mutex<CriticalSectionRawMutex, RefCell<Switch2Pro>> =
     Mutex::new(RefCell::new(Switch2Pro::new([0x02, 0, 0, 0, 0, 0])));

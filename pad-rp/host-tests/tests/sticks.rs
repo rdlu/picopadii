@@ -9,11 +9,11 @@
 //! round-robin order (the RP2040 datasheet §4.9.2: the channels of
 //! `RROBIN` in turn, from `AINSEL`), worked by hand.
 
-use pad_boards::{Stick, StickAxis, StickSide, haute42_cosmox, haute42_cosmox_cas, haute42_cosmox_x_analog};
-use pad_core::analog::{ADC_MAX, ADC_MID, CENTRE_SAMPLES};
-use pad_core::frame::{STICK_CENTER, STICK_MAX, STICK_MIN};
 use pad_rp_host_tests::board;
 use pad_rp_host_tests::sticks::{Plan, Positions, Sticks};
+use padii_boards::{Stick, StickAxis, StickSide, haute42_cosmox, haute42_cosmox_cas, haute42_cosmox_x_analog};
+use padii_core::analog::{ADC_MAX, ADC_MID, CENTRE_SAMPLES};
+use padii_core::frame::{STICK_CENTER, STICK_MAX, STICK_MIN};
 
 #[test]
 fn the_cosmox_has_no_stick() {

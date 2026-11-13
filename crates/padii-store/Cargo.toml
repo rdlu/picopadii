@@ -1,0 +1,25 @@
+[package]
+name = "padii-store"
+description = "The settings storage: a key-value map over the last 64 KB of flash (sequential-storage). no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# defmt::Format for the error and the open result (the firmware logs them).
+defmt = ["dep:defmt"]
+
+[dependencies]
+sequential-storage = "8.0.2"
+embedded-storage-async = "0.4.1"
+defmt = { version = "1.0", optional = true }
+
+[dev-dependencies]
+embassy-futures = "0.1.2"
+# The budget test stores every section of the schema at its largest.
+padii-config.workspace = true
+
+[lints]
+workspace = true

@@ -23,7 +23,7 @@
 
 use core::mem::MaybeUninit;
 use embassy_usb::control::{InResponse, Recipient, Request as Setup, RequestType};
-use pad_core::crash::{RECORD_LEN, Record};
+use padii_core::crash::{RECORD_LEN, Record};
 
 /// `bRequest` of the crash record request: the one of the measure stats
 /// request, with its own page.
@@ -105,7 +105,7 @@ mod handlers {
     use core::fmt::Write as _;
     use core::sync::atomic::{AtomicBool, Ordering};
     use cortex_m_rt::{ExceptionFrame, exception};
-    use pad_core::crash::{Kind, Record, short_path};
+    use padii_core::crash::{Kind, Record, short_path};
 
     /// Set by the first crash: a panic inside the handler skips to the
     /// reset.

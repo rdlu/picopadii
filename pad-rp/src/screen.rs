@@ -1,14 +1,14 @@
-//! Core 1: the OLED main screen (design §6.8.1, pad-screen), drawn from
+//! Core 1: the OLED main screen (design §6.8.1, padii-screen), drawn from
 //! the snapshot.
 //!
 //! It finds the display and tells an SSD1306 from an SH1106, shows a
-//! splash with the result for a second, then draws pad-screen's
+//! splash with the result for a second, then draws padii-screen's
 //! [`MainScreen`] each [`FRAME_MS`]: the profile, the pressed keys over
 //! the model's layout, the mode and the settings, and the input history.
 //! With no display it logs that and ends; the rest of the firmware does
 //! not wait for it.
 //!
-//! After a crash the crash page ([`pad_screen::crash`], design §6.8.7)
+//! After a crash the crash page ([`padii_screen::crash`], design §6.8.7)
 //! shows for [`CRASH_MS`] in place of the splash, over a bus suspend's
 //! dark state too: the last crash record, read at boot with no clear.
 //!
@@ -90,14 +90,14 @@ use embassy_rp::{Peri, bind_interrupts};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use pad_core::crash::Record;
-use pad_core::{Buttons, Dpad};
-use pad_screen::icons::{
+use padii_core::crash::Record;
+use padii_core::{Buttons, Dpad};
+use padii_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, INFO, INFO_BAR, Icon, MOON,
     MOON_BAR, PAD, PAD_BAR, PAD_LINK, PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE, RUMBLE_BAR, SAVE, SOCD,
     SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR, WARN, WARN_BAR, WRENCH, WRENCH_BAR,
 };
-use pad_screen::{
+use padii_screen::{
     AboutPage, Credits, FrameBuffer, History, Item, Led, Level, MacroInputs, MainScreen, Names, Part, Row,
     SidebarStyle, Stats, StrBuf, Theme, Title, ValueRow, VariantRow, View, WhichKey, key_mask, themes,
 };
@@ -136,9 +136,10 @@ const TIMEOUT: Duration = Duration::from_millis(50);
 const ABORT_WAIT_US: u64 = 2000;
 const MAX_ERRORS: u32 = 20;
 
-// The flush's panel is pad-screen's frame buffer.
-const _: () =
-    assert!(oled_flush::WIDTH == pad_screen::WIDTH as usize && oled_flush::PAGES * 8 == pad_screen::HEIGHT as usize);
+// The flush's panel is padii-screen's frame buffer.
+const _: () = assert!(
+    oled_flush::WIDTH == padii_screen::WIDTH as usize && oled_flush::PAGES * 8 == padii_screen::HEIGHT as usize
+);
 
 /// The chip of this build, for the Stats page.
 const CHIP_NAME: &str = if cfg!(feature = "rp235x") { "RP2350" } else { "RP2040" };
@@ -176,7 +177,7 @@ fn style_of(l: Look) -> ScreenStyle {
     ScreenStyle {
         theme: l.theme,
         inverted_bar: l.inverted_bar,
-        icons: l.sidebar.map(|s| s == pad_config::Sidebar::Icons),
+        icons: l.sidebar.map(|s| s == padii_config::Sidebar::Icons),
     }
 }
 
@@ -376,12 +377,12 @@ impl Display {
 /// The boot splash: the pad's effective name of this boot (2026-11-02;
 /// the config is read before core 1 starts), and the display found.
 /// The name's font comes from the longest name the model can show
-/// (`pad_screen::splash`), so it is the same for every name.
+/// (`padii_screen::splash`), so it is the same for every name.
 fn draw_splash(fb: &mut FrameBuffer, found: &Found, theme: &Theme, name: &str) {
     let mut line = StrBuf::<24>::new();
     let _ = write!(line, "{} 0x{:02X}", found.controller.name(), found.address);
-    let longest = pad_config::pad_name::longest_effective_name(&board::MODEL);
-    let _ = pad_screen::splash::draw_splash(fb, theme, name, longest, line.as_str());
+    let longest = padii_config::pad_name::longest_effective_name(&board::MODEL);
+    let _ = padii_screen::splash::draw_splash(fb, theme, name, longest, line.as_str());
 }
 
 /// The which-key layout of the last labels, kept until they or the
@@ -618,7 +619,7 @@ impl Main {
                 OLED.at(oled::ZEN, 0);
                 let zen_view = View { profile_name: game_name, bar_right: "", ..view };
                 if !self.game.draw(fb, source, &game::Look::Zen(&zen_view), &theme, self.mode) {
-                    let _ = pad_screen::draw_zen(fb, &theme, &view);
+                    let _ = padii_screen::draw_zen(fb, &theme, &view);
                 }
             }
             // Off with a banner over it: the banner on a blank screen.
@@ -639,7 +640,7 @@ impl Main {
                 let _ = self.screen.draw_body(fb, &view);
                 embassy_futures::yield_now().await;
                 OLED.at(oled::HISTORY, 0);
-                let _ = self.screen.draw_history(fb, view.history, theme.held, pad_screen::HEIGHT);
+                let _ = self.screen.draw_history(fb, view.history, theme.held, padii_screen::HEIGHT);
             }
             Some(Page::Menu) => {
                 OLED.at(oled::MENU, 0);
@@ -648,7 +649,7 @@ impl Main {
             Some(Page::Prompt { slot, from_menu }) => {
                 OLED.at(oled::PROMPT, 0);
                 let lines = layer::prompt_lines(slot, from_menu);
-                let _ = pad_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
+                let _ = padii_screen::draw_text_page(fb, &theme, &[&lines[0], &lines[1], &lines[2]]);
             }
             Some(Page::Keys(_)) | Some(Page::Picker) => {
                 OLED.at(oled::KEYS, 0);
@@ -728,22 +729,22 @@ impl Main {
             MenuPage::List => {
                 let items: heapless::Vec<Item, 16> = menu::entries(&board::MODEL).iter().map(|e| item(*e)).collect();
                 let (cursor, top) = (usize::from(lv.menu.cursor), usize::from(lv.menu.top));
-                pad_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
+                padii_screen::draw_menu_list(fb, theme, "Menu", unsaved, &items, cursor, top)
             }
             // The submenu (owner, 2026-11-05; 2026-11-10: Stats and
             // Credits first; 2026-11-11: Capture): five lines, no scroll.
             MenuPage::Maintenance { at } => {
                 let items = menu::MAINTENANCE.map(item);
                 let title = title(&WRENCH_BAR, "Maintenance");
-                pad_screen::draw_titled_menu_list(fb, theme, title, &items, usize::from(at), 0)
+                padii_screen::draw_titled_menu_list(fb, theme, title, &items, usize::from(at), 0)
             }
             MenuPage::Profiles { at, top } => {
                 // "P3 Tekken"; an empty slot "P5" tagged "empty".
-                let mut texts: [StrBuf<24>; pad_config::MAX_PROFILES] = core::array::from_fn(|_| StrBuf::new());
+                let mut texts: [StrBuf<24>; padii_config::MAX_PROFILES] = core::array::from_fn(|_| StrBuf::new());
                 for (slot, t) in texts.iter_mut().enumerate() {
                     let _ = write!(t, "{} {}", layer::slot_label(slot as u8), lv.names[slot].as_str());
                 }
-                let rows: heapless::Vec<Row, { pad_config::MAX_PROFILES }> = texts
+                let rows: heapless::Vec<Row, { padii_config::MAX_PROFILES }> = texts
                     .iter()
                     .enumerate()
                     .map(|(slot, t)| {
@@ -756,7 +757,7 @@ impl Main {
                         }
                     })
                     .collect();
-                pad_screen::draw_list_page(
+                padii_screen::draw_list_page(
                     fb,
                     theme,
                     title(&PROFILES_BAR, "Profiles"),
@@ -776,7 +777,15 @@ impl Main {
                 let note = [Part::Text("restarts the pad")];
                 // More modes than lines: the list scrolls (VISIBLE lines).
                 let top = usize::from(menu::scroll(0, at, rows.len()));
-                pad_screen::draw_list_page(fb, theme, title(&PAD_BAR, "Input mode"), &rows, usize::from(at), top, &note)
+                padii_screen::draw_list_page(
+                    fb,
+                    theme,
+                    title(&PAD_BAR, "Input mode"),
+                    &rows,
+                    usize::from(at),
+                    top,
+                    &note,
+                )
             }
             MenuPage::Socd { at } => {
                 let rows = menu::SOCD_MODES.map(|m| Row {
@@ -786,7 +795,7 @@ impl Main {
                     checked: m == lv.settings.socd,
                 });
                 let top = usize::from(menu::scroll(0, at, rows.len()));
-                pad_screen::draw_list_page(fb, theme, title(&SOCD_BAR, "SOCD"), &rows, usize::from(at), top, &[])
+                padii_screen::draw_list_page(fb, theme, title(&SOCD_BAR, "SOCD"), &rows, usize::from(at), top, &[])
             }
             MenuPage::Dpad { at } => {
                 let rows = menu::DPAD_MODES.map(|m| Row {
@@ -795,38 +804,46 @@ impl Main {
                     tag: "",
                     checked: m == lv.settings.dpad_mode,
                 });
-                pad_screen::draw_list_page(fb, theme, title(&DPAD_BAR, "D-pad"), &rows, usize::from(at), 0, &[])
+                padii_screen::draw_list_page(fb, theme, title(&DPAD_BAR, "D-pad"), &rows, usize::from(at), 0, &[])
             }
             MenuPage::Turbo { row, rate, hold } => {
                 // The font fits every value, so it stays (N15).
                 let (rate, hold) = (menu::rate_text(rate), menu::hold_text(hold));
                 let rows = [
-                    ValueRow { label: pad_screen::menu::RATE, value: &rate, choices: &menu::RATE_TEXTS },
-                    ValueRow { label: pad_screen::menu::HOLD, value: &hold, choices: &menu::HOLD_TEXTS },
+                    ValueRow { label: padii_screen::menu::RATE, value: &rate, choices: &menu::RATE_TEXTS },
+                    ValueRow { label: padii_screen::menu::HOLD, value: &hold, choices: &menu::HOLD_TEXTS },
                 ];
-                pad_screen::draw_value_page(fb, theme, title(&BOLT_BAR, "Turbo"), &rows, row.index(), &keep)
+                padii_screen::draw_value_page(fb, theme, title(&BOLT_BAR, "Turbo"), &rows, row.index(), &keep)
             }
             MenuPage::Theme { row, bar, sidebar, .. } => {
                 // The whole page in the chosen theme, bar and sidebar.
                 let shown = preview.unwrap_or(*theme);
                 let bar = menu::BAR_CHOICES.iter().position(|b| *b == bar).unwrap_or(0);
                 let sidebar = menu::SIDEBAR_CHOICES.iter().position(|s| *s == sidebar).unwrap_or(0);
-                pad_screen::draw_theme_page(fb, &shown, title(&DISPLAY_BAR, "Theme"), row.index(), bar, sidebar, &keep)
+                padii_screen::draw_theme_page(
+                    fb,
+                    &shown,
+                    title(&DISPLAY_BAR, "Theme"),
+                    row.index(),
+                    bar,
+                    sidebar,
+                    &keep,
+                )
             }
             MenuPage::Zen { row, now, tap } => {
                 let rows = [
                     ValueRow {
-                        label: pad_screen::menu::NOW,
+                        label: padii_screen::menu::NOW,
                         value: menu::zen_label(now),
-                        choices: &pad_screen::menu::ZEN_VALUES,
+                        choices: &padii_screen::menu::ZEN_VALUES,
                     },
                     ValueRow {
-                        label: pad_screen::menu::TAP,
+                        label: padii_screen::menu::TAP,
                         value: menu::on_off(tap),
-                        choices: &pad_screen::menu::TAP_VALUES,
+                        choices: &padii_screen::menu::TAP_VALUES,
                     },
                 ];
-                pad_screen::draw_value_page(fb, theme, title(&MOON_BAR, "Zen"), &rows, row.index(), &keep)
+                padii_screen::draw_value_page(fb, theme, title(&MOON_BAR, "Zen"), &rows, row.index(), &keep)
             }
             MenuPage::DefaultMode { at } => {
                 let rows = menu::MODES.map(|m| Row {
@@ -837,7 +854,7 @@ impl Main {
                 });
                 let note = [Part::Text("applies at next plug-in")];
                 let top = usize::from(menu::scroll(0, at, rows.len()));
-                pad_screen::draw_list_page(
+                padii_screen::draw_list_page(
                     fb,
                     theme,
                     title(&PAD_BAR, "Default mode"),
@@ -860,12 +877,12 @@ impl Main {
                     sets.iter().map(heapless::string::StringInner::as_str).collect();
                 let rows = [
                     ValueRow {
-                        label: pad_screen::menu::EFFECT,
+                        label: padii_screen::menu::EFFECT,
                         value: effects.get(usize::from(effect)).copied().unwrap_or(""),
                         choices: &effects,
                     },
                     ValueRow {
-                        label: pad_screen::menu::COLOURS,
+                        label: padii_screen::menu::COLOURS,
                         value: sets.get(usize::from(colours)).copied().unwrap_or(""),
                         choices: &sets,
                     },
@@ -875,7 +892,7 @@ impl Main {
                 // The dim warning (owner, 2026-10-29): the menu is open,
                 // so the zen state shows normal.
                 let level = Level::brightness(&text, cells, layer::dim_warning(brightness, zen::shown()));
-                pad_screen::draw_level_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, &keep)
+                padii_screen::draw_level_page(fb, theme, title(&SUN_BAR, "LEDs"), row.index(), &rows, &level, &keep)
             }
             MenuPage::Rumble { row, from, effect, colour, speed } => {
                 // Every name of both lists: the font fits them all (N15).
@@ -896,11 +913,11 @@ impl Main {
                 }
                 let rows = [
                     ValueRow {
-                        label: pad_screen::menu::EFFECT,
+                        label: padii_screen::menu::EFFECT,
                         value: effects.get(usize::from(effect)).copied().unwrap_or(""),
                         choices: &effects,
                     },
-                    ValueRow { label: pad_screen::menu::COLOUR, value: shown, choices: &colours },
+                    ValueRow { label: padii_screen::menu::COLOUR, value: shown, choices: &colours },
                 ];
                 let text = menu::speed_text(speed);
                 let level = Level::speed(&text, (speed.min(100) + 5) / 10);
@@ -911,28 +928,36 @@ impl Main {
                     Mode::XInput | Mode::XInputPlus | Mode::SwitchPro | Mode::Switch2Pro | Mode::Ps3 => &keep,
                     Mode::Hid | Mode::Keyboard | Mode::Switch | Mode::Learn => &no_rumble,
                 };
-                pad_screen::draw_level_page(fb, theme, title(&RUMBLE_BAR, "Rumble"), row.index(), &rows, &level, footer)
+                padii_screen::draw_level_page(
+                    fb,
+                    theme,
+                    title(&RUMBLE_BAR, "Rumble"),
+                    row.index(),
+                    &rows,
+                    &level,
+                    footer,
+                )
             }
             MenuPage::FactoryReset { hold } => {
                 let progress = menu::hold_progress(hold, menu::FACTORY_RESET_HOLD_MS, Instant::now().as_millis());
                 let footer = [Part::Text(menu::FACTORY_RESET_HOLD_TEXT), Part::Dot, Part::Text(" Back")];
-                let lines = &pad_screen::menu::RESET_LINES;
+                let lines = &padii_screen::menu::RESET_LINES;
                 let title = title(&WARN_BAR, "Factory reset");
-                pad_screen::draw_warning_hold_page(fb, theme, title, lines, progress, &footer)
+                padii_screen::draw_warning_hold_page(fb, theme, title, lines, progress, &footer)
             }
             MenuPage::Bootsel { hold } => {
                 let progress = menu::hold_progress(hold, menu::BOOTSEL_HOLD_MS, Instant::now().as_millis());
                 let back = [Part::Text("Back to leave")];
-                pad_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
+                padii_screen::draw_hold_page(fb, theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", progress, &back)
             }
             // The capture's page (2026-11-11): the hold page's look with no
             // hold, its bar full while the marker is on the flash. The
-            // texts are in pad-screen's test of every theme.
+            // texts are in padii-screen's test of every theme.
             MenuPage::Capture => {
                 let (line, progress) =
                     if crate::capture::armed_next() { ("Armed", Some(100)) } else { ("Start: arm", None) };
                 let footer = [Part::Text("For the next plug-in")];
-                pad_screen::draw_hold_page(fb, theme, title(&PAD_BAR, "Capture"), line, progress, &footer)
+                padii_screen::draw_hold_page(fb, theme, title(&PAD_BAR, "Capture"), line, progress, &footer)
             }
             MenuPage::Variants { at, top } => {
                 // The names of the lines shown (the config service reads
@@ -949,7 +974,7 @@ impl Main {
                     let _ = rows.push(row);
                 }
                 let (total, title) = (v.list().len(), title(&USER_BAR, "Variants"));
-                pad_screen::draw_variant_page(fb, theme, title, &rows, total, usize::from(at), usize::from(top))
+                padii_screen::draw_variant_page(fb, theme, title, &rows, total, usize::from(at), usize::from(top))
             }
             MenuPage::Controller { .. }
             | MenuPage::ControllerMode { .. }
@@ -961,7 +986,7 @@ impl Main {
                 Self::draw_about(fb, theme, title(&INFO_BAR, "Credits"), &page, top)
             }
         };
-        // pad-screen's tests check that every page fits in every theme.
+        // padii-screen's tests check that every page fits in every theme.
         let _ = ok;
     }
 
@@ -994,7 +1019,7 @@ impl Main {
         let stack0 = about::kb_or_unknown(s0.0.map(|u| (u, s0.1)));
         let stack1 = about::kb_or_unknown(s1.0.map(|u| (u, s1.1)));
         let mut channel = StrBuf::<12>::new();
-        let _ = write!(channel, "{}.{}", pad_proto::MAJOR, pad_proto::MINOR);
+        let _ = write!(channel, "{}.{}", padii_proto::MAJOR, padii_proto::MINOR);
         let w = wake::counts();
         let sleep = about::pair_text(w.suspends, w.resumes);
         let wakeup = about::wakeup_text(w.enabled, w.enables);
@@ -1045,7 +1070,7 @@ impl Main {
         page: &AboutPage,
         top: u8,
     ) -> Result<bool, core::convert::Infallible> {
-        let shown = pad_screen::draw_about_page(fb, theme, title, page, usize::from(top))?;
+        let shown = padii_screen::draw_about_page(fb, theme, title, page, usize::from(top))?;
         let last = u8::try_from(shown.last_top).unwrap_or(u8::MAX);
         config_service::ABOUT_LAST.store(last, Ordering::Relaxed);
         Ok(shown.fits)
@@ -1071,16 +1096,16 @@ impl Main {
             names.iter().enumerate().map(|(i, n)| Row { text: n.as_str(), font: None, tag: "", checked: checked(i) })
         };
         let (icon, title, rows): (&'static BarIcon, &'static str, heapless::Vec<Row, { menu::LIST_MAX }>) = match of {
-            menu::ListOf::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain().collect()),
-            menu::ListOf::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain().collect()),
+            menu::ListOf::Effects => (&SUN_BAR, padii_screen::menu::EFFECT, plain().collect()),
+            menu::ListOf::Colours => (&SUN_BAR, padii_screen::menu::COLOURS, plain().collect()),
             menu::ListOf::RumbleEffects | menu::ListOf::RumbleColours => {
                 let MenuPage::Rumble { from, effect, colour, .. } = page else { return Ok(false) };
                 let effects = menu::effect_names(from);
                 let colours = menu::colour_names(from, menu::rumble_at(from, effect, colour).plays());
                 let (label, names) = if of == menu::ListOf::RumbleEffects {
-                    (pad_screen::menu::EFFECT, &effects[..])
+                    (padii_screen::menu::EFFECT, &effects[..])
                 } else {
-                    (pad_screen::menu::COLOUR, &colours[..])
+                    (padii_screen::menu::COLOUR, &colours[..])
                 };
                 let rows = names.iter().enumerate();
                 let rows = rows.map(|(i, n)| Row { text: n, font: None, tag: "", checked: checked(i) });
@@ -1094,7 +1119,7 @@ impl Main {
             }
         };
         let title = Title::new(Some(icon), title, unsaved);
-        pad_screen::draw_list_page(fb, theme, title, &rows, usize::from(at), usize::from(pick.top), &[])
+        padii_screen::draw_list_page(fb, theme, title, &rows, usize::from(at), usize::from(pick.top), &[])
     }
 
     /// The which-key view (a field, not `&mut self`: the frame's view
@@ -1140,7 +1165,7 @@ impl Main {
         let stale = placed.as_ref().is_none_or(|p| p.labels != lv.labels || p.style != style || p.page != lv.page);
         if stale {
             let which_key = if variant_keys {
-                pad_screen::variant_layer(&board::MODEL, theme, &lv.labels.text, probe_keys, Some(lead), title)
+                padii_screen::variant_layer(&board::MODEL, theme, &lv.labels.text, probe_keys, Some(lead), title)
             } else {
                 WhichKey::new(&board::MODEL, theme, &lv.labels.text, Some(lead), title)
             };
@@ -1158,7 +1183,7 @@ impl Main {
                 }
             }
             None => {
-                let _ = pad_screen::draw_text_page(fb, theme, &["Fn layer", "Home: exit"]);
+                let _ = padii_screen::draw_text_page(fb, theme, &["Fn layer", "Home: exit"]);
             }
         }
     }
@@ -1289,7 +1314,7 @@ pub async fn run(
             let crash_page = crash.filter(|_| start < splash_until);
             let dark = if let Some(record) = crash_page {
                 OLED.at(oled::SPLASH, 1);
-                let _ = pad_screen::draw_crash_page(&mut fb, &main.screen.theme, record);
+                let _ = padii_screen::draw_crash_page(&mut fb, &main.screen.theme, record);
                 false
             } else if shown.dark {
                 true

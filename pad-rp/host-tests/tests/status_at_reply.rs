@@ -10,11 +10,11 @@
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
+use padii_config::crc::crc32;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

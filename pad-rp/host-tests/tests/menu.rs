@@ -3,9 +3,6 @@
 //! default mode list, the LEDs rows), and the BOOTSEL hold. The fixed
 //! keys: Start confirms, Back goes back, Home exits.
 
-use pad_boards::KeyId;
-use pad_boards::haute42_cosmox::S13;
-use pad_config::{ColourSet, EffectChoice, EffectSpeed, InputMode, LedColours, LedEffect, Sidebar};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -13,6 +10,9 @@ use pad_rp_host_tests::lights_input::LedsPreview;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
+use padii_boards::haute42_cosmox::S13;
+use padii_config::{ColourSet, EffectChoice, EffectSpeed, InputMode, LedColours, LedEffect, Sidebar};
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 /// The eight themes of the build, in settings order.
@@ -223,10 +223,10 @@ fn scroll_keeps_the_cursor_in_the_window() {
     assert_eq!([0, 1, 2, 3, 4].map(|at| scroll(0, at, 5)), [0; 5]);
 }
 
-/// pad-screen draws as many lines as the menu scrolls by.
+/// padii-screen draws as many lines as the menu scrolls by.
 #[test]
 fn the_screen_shows_the_lines_the_menu_scrolls_by() {
-    assert_eq!(usize::from(VISIBLE), pad_screen::menu::VISIBLE);
+    assert_eq!(usize::from(VISIBLE), padii_screen::menu::VISIBLE);
 }
 
 fn theme_page(row: ThemeRow, at: u8, bar: Option<bool>, sidebar: Option<Sidebar>) -> MenuPage {
@@ -351,10 +351,10 @@ fn the_theme_page_keeps_not_set() {
     assert!(!cfg.unsaved(), "changed and changed back: nothing to save");
 }
 
-/// The pad-screen page's value names follow the menu's choices.
+/// The padii-screen page's value names follow the menu's choices.
 #[test]
 fn the_theme_page_values_match_the_screen() {
-    use pad_screen::menu::{BAR_VALUES, SIDEBAR_VALUES};
+    use padii_screen::menu::{BAR_VALUES, SIDEBAR_VALUES};
     let bar = BAR_CHOICES.map(|b| match b {
         None => "Auto",
         Some(false) => "Normal",
@@ -533,7 +533,7 @@ fn the_turbo_page_values() {
     assert_eq!(HOLD_RANGE_MS, 500..=10_000);
     assert_eq!(HOLD_STEP_MS, 500);
     // The shortest hold is longer than a tap (300 ms): a quick press stays a tap.
-    assert!(u64::from(*HOLD_RANGE_MS.start()) * 1000 > pad_core::fnkey::TAP_MAX_US);
+    assert!(u64::from(*HOLD_RANGE_MS.start()) * 1000 > padii_core::fnkey::TAP_MAX_US);
 }
 
 /// The default mode list: XInput++, Switch Pro, Switch 2 Pro, Xbox, HID,
@@ -867,12 +867,12 @@ fn the_socd_and_dpad_pages() {
     assert_eq!(l.menu.page, MenuPage::Socd { at: 1 }, "last wins, the factory SOCD");
     presses(&mut l, &mut cfg, &[keys::DOWN]);
     assert_eq!(press(&mut l, &mut cfg, keys::B1), changed());
-    assert_eq!(cfg.profile.settings.socd, pad_core::SocdMode::UpPriority);
+    assert_eq!(cfg.profile.settings.socd, padii_core::SocdMode::UpPriority);
     open_entry(&mut l, &mut cfg, &ctx(), Entry::Dpad);
     assert_eq!(l.menu.page, MenuPage::Dpad { at: 0 });
     presses(&mut l, &mut cfg, &[keys::UP]);
     assert_eq!(press(&mut l, &mut cfg, OK), changed());
-    assert_eq!(cfg.profile.settings.dpad_mode, pad_core::DpadMode::RightStick);
+    assert_eq!(cfg.profile.settings.dpad_mode, padii_core::DpadMode::RightStick);
     assert_eq!(SOCD_MODES.map(socd_label), ["Neutral", "Last wins", "Up priority", "First wins", "Off"]);
 }
 
@@ -956,11 +956,11 @@ fn the_zen_page() {
     assert!(cfg.global.zen_tap);
 }
 
-/// The Zen page's texts: the same values as pad-screen's (the page's
+/// The Zen page's texts: the same values as padii-screen's (the page's
 /// font is chosen from those).
 #[test]
 fn the_zen_page_texts() {
-    assert_eq!(ZEN_STATES.map(zen_label), pad_screen::menu::ZEN_VALUES);
-    assert_eq!([on_off(true), on_off(false)], pad_screen::menu::TAP_VALUES);
+    assert_eq!(ZEN_STATES.map(zen_label), padii_screen::menu::ZEN_VALUES);
+    assert_eq!([on_off(true), on_off(false)], padii_screen::menu::TAP_VALUES);
     assert_eq!(Entry::Zen.label(), "Zen");
 }

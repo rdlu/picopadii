@@ -1,20 +1,20 @@
 //! The config at run time (M2 part D, `pad-rp/src/config.rs`): the boot
-//! load over pad-store's mock flash, the mode at plug-in, a profile
+//! load over padii-store's mock flash, the mode at plug-in, a profile
 //! switch between two passes, and the RAM config's counter and unsaved
 //! flag. Nothing here saves unless a test asks.
 
-#[path = "../../../crates/pad-store/tests/common/mod.rs"]
+#[path = "../../../crates/padii-store/tests/common/mod.rs"]
 mod mock;
 
 use mock::{MockFlash, block_on};
-use pad_boards::KeyId;
-use pad_config::*;
-use pad_core::{Action, Buttons, Dpad, Frame, PinSample, Pipeline};
 use pad_rp_host_tests::board::{self, MODEL, keys};
 use pad_rp_host_tests::config::{self, Config, Fault, Part, Runtime, SaveError};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::profile;
-use pad_store::{Opened, RP2040_REGION, Store};
+use padii_boards::KeyId;
+use padii_config::*;
+use padii_core::{Action, Buttons, Dpad, Frame, PinSample, Pipeline};
+use padii_store::{Opened, RP2040_REGION, Store};
 
 type S<'a> = Store<&'a mut MockFlash>;
 
@@ -114,7 +114,7 @@ fn empty_storage_boots_the_factory_default_which_is_m1() {
 #[test]
 fn foreign_data_boots_the_factory_default() {
     // A region full of something else (the GP2040-CE config is formatted
-    // the same way; pad-store tests it byte for byte).
+    // the same way; padii-store tests it byte for byte).
     let mut flash = MockFlash::new();
     for (i, b) in flash.data.iter_mut().enumerate() {
         *b = (i * 7 + 3) as u8;
@@ -147,7 +147,7 @@ fn a_valid_stored_profile_is_the_starting_one() {
     let rt = cfg.runtime(&MODEL, Mode::Switch);
     assert_eq!(rt.pin_map.0[gpio(keys::B1)], Action::Button(Buttons::EAST));
     assert_eq!(rt.pin_map.0[gpio(keys::B2)], Action::Button(Buttons::EAST));
-    assert_eq!(rt.settings.socd, pad_core::SocdMode::Neutral);
+    assert_eq!(rt.settings.socd, padii_core::SocdMode::Neutral);
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn a_switch_between_passes_keeps_the_debounce_state_and_the_held_keys() {
         Runtime::of(&factory_global(&MODEL), &fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
     let mut pipeline = Pipeline::new(factory.settings, profile::DEBOUNCE_US);
     let mut pin_map = factory.pin_map;
-    let (mut shift_map, mut sys) = (factory.shift_map, pad_core::SystemKeys::new(factory.fn_setup));
+    let (mut shift_map, mut sys) = (factory.shift_map, padii_core::SystemKeys::new(factory.fn_setup));
 
     // B1 held: A (south).
     let f = pass(&mut pipeline, &factory, &[keys::B1], 0);
@@ -327,7 +327,7 @@ fn a_switch_changes_socd_while_directions_are_held() {
         Runtime::of(&factory_global(&MODEL), &fight().resolve(Slot::Stored(2), &MODEL).unwrap(), &MODEL, Mode::XInput);
     let mut pipeline = Pipeline::new(factory.settings, profile::DEBOUNCE_US);
     let mut pin_map = factory.pin_map;
-    let (mut shift_map, mut sys) = (factory.shift_map, pad_core::SystemKeys::new(factory.fn_setup));
+    let (mut shift_map, mut sys) = (factory.shift_map, padii_core::SystemKeys::new(factory.fn_setup));
     pass(&mut pipeline, &factory, &[keys::LEFT], 0);
     // Last wins: left then right gives right.
     assert_eq!(pass(&mut pipeline, &factory, &[keys::LEFT, keys::RIGHT], 100).dpad, Dpad::RIGHT);
@@ -340,12 +340,12 @@ fn a_switch_changes_socd_while_directions_are_held() {
 fn learn_mode_keeps_no_map_and_the_switch_cleans_socd() {
     let mut p = fight().resolve(Slot::Stored(2), &MODEL).unwrap();
     assert_eq!(Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::Learn).pin_map, profile::LEARN_PIN_MAP);
-    p.settings.socd = pad_core::SocdMode::Off;
+    p.settings.socd = padii_core::SocdMode::Off;
     assert_eq!(
         Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::Switch).settings.socd,
-        pad_core::SocdMode::Neutral
+        padii_core::SocdMode::Neutral
     );
-    assert_eq!(Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::XInput).settings.socd, pad_core::SocdMode::Off);
+    assert_eq!(Runtime::of(&factory_global(&MODEL), &p, &MODEL, Mode::XInput).settings.socd, padii_core::SocdMode::Off);
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn config_gen_and_unsaved() {
     cfg.edit_global(|g| g.led_brightness = DEFAULT_LED_BRIGHTNESS);
     assert_eq!((cfg.generation(), cfg.unsaved()), (0, false));
 
-    cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::Neutral);
+    cfg.edit_profile(|p| p.settings.socd = padii_core::SocdMode::Neutral);
     assert_eq!(cfg.generation(), 1);
     cfg.edit_global(|g| g.led_brightness = 80);
     cfg.edit_meta(|m| m.name = "Main".try_into().unwrap());
@@ -409,7 +409,7 @@ fn config_gen_and_unsaved() {
 fn a_change_and_its_undo_leave_nothing_unsaved() {
     let mut cfg = Config::factory(&MODEL);
     let socd = cfg.profile.settings.socd;
-    cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::Neutral);
+    cfg.edit_profile(|p| p.settings.socd = padii_core::SocdMode::Neutral);
     assert_eq!(cfg.unsaved_parts().collect::<Vec<_>>(), [Part::Profile]);
     cfg.edit_profile(|p| p.settings.socd = socd);
     assert!(!cfg.unsaved());
@@ -459,7 +459,7 @@ fn a_switch_and_a_revert_set_the_baseline() {
     switch(&mut cfg, &mut store, 2);
     assert!(!cfg.unsaved());
     let socd = cfg.profile.settings.socd;
-    cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::FirstWins);
+    cfg.edit_profile(|p| p.settings.socd = padii_core::SocdMode::FirstWins);
     cfg.edit_profile(|p| p.settings.socd = socd);
     assert!(!cfg.unsaved());
     // The factory profile is a change on this slot.

@@ -2,13 +2,13 @@
 //! the OLED task needs from a profile's image sections, with no hardware
 //! types, so the host tests check it.
 //!
-//! - [`decode`]: a slot's `labels` and `screen` sections as pad-screen's
+//! - [`decode`]: a slot's `labels` and `screen` sections as padii-screen's
 //!   actions, icons and zen logo. The bytes passed the checks of `Apply`,
 //!   so a failure here is a bug: the screen then shows the main screen and
 //!   counts it ([`Bad`]).
 //! - [`GameParts::is_game`]: a game profile has labels or an icon; it
 //!   gets the game screen in place of the main screen.
-//! - [`PlaceCache`]: pad-screen's [`place`] once for each change of the
+//! - [`PlaceCache`]: padii-screen's [`place`] once for each change of the
 //!   data, not each frame.
 //! - [`pressed`]: the inputs that are active now, from the pipeline's
 //!   output (the snapshot's buttons and D-pad).
@@ -16,14 +16,14 @@
 //!   with a splash, and when the active stored slot's splash changes;
 //!   never at a put of the game slot. A new key press ends it early.
 
-use pad_config::images::{self, ActionPlace, ICON_8_LEN, ICON_10_LEN, LabelFontCode, MAX_ACTIONS, ZEN_LOGO_LEN};
-use pad_core::{Buttons, Dpad};
-use pad_screen::game::{Action, INPUT_DPAD, InputSet, LabelError, LabelFont, Place, Placement, Pos, place};
+use padii_config::images::{self, ActionPlace, ICON_8_LEN, ICON_10_LEN, LabelFontCode, MAX_ACTIONS, ZEN_LOGO_LEN};
+use padii_core::{Buttons, Dpad};
+use padii_screen::game::{Action, INPUT_DPAD, InputSet, LabelError, LabelFont, Place, Placement, Pos, place};
 
 /// How long the splash shows, at most (a key press ends it early).
 pub const SPLASH_MS: u64 = 1500;
 
-/// pad-screen's font of a font code.
+/// padii-screen's font of a font code.
 pub const fn label_font(code: LabelFontCode) -> LabelFont {
     match code {
         LabelFontCode::Tiny8 => LabelFont::Tiny8,
@@ -32,7 +32,7 @@ pub const fn label_font(code: LabelFontCode) -> LabelFont {
     }
 }
 
-/// pad-screen's place of an action's place.
+/// padii-screen's place of an action's place.
 pub const fn action_place(p: ActionPlace) -> Place {
     match p {
         ActionPlace::Flow => Place::Flow,
@@ -67,7 +67,7 @@ pub enum Bad {
     Place,
     /// The screen part does not decode, or an image has a wrong length.
     Screen,
-    /// pad-screen's [`place`] refuses the actions.
+    /// padii-screen's [`place`] refuses the actions.
     Placement(LabelError),
 }
 
@@ -144,7 +144,7 @@ pub enum Source {
 /// (the image region's generation, or the game slot's).
 pub type Key = (Source, u32);
 
-/// pad-screen's placement of the last data, kept until the data change.
+/// padii-screen's placement of the last data, kept until the data change.
 #[derive(Default)]
 pub struct PlaceCache {
     last: Option<(Key, Result<Placement, Bad>)>,

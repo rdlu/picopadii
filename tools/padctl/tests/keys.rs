@@ -1,14 +1,14 @@
 //! padctl's text of the enum values: the same strings as before the
-//! stable keys (pad-config `Keyed`, 2026-10-29). The expected strings
+//! stable keys (padii-config `Keyed`, 2026-10-29). The expected strings
 //! are written by hand, not from the code under test.
 
-use pad_boards::{Board, Model};
-use pad_proto::pad_config::{
+use padctl::global;
+use padctl::{leds, profile};
+use padii_boards::{Board, Model};
+use padii_proto::padii_config::{
     BlinkBy, ColourSet, Direction, DpadModeCode, EffectSpeed, GlobalRecord, InputMode, KeyAction, LedColours,
     LedEffect, ProfileRecord, Sidebar, SocdCode,
 };
-use padctl::global;
-use padctl::{leds, profile};
 
 fn s16() -> (&'static Board, &'static Model) {
     global::model_of("haute42-cosmox", "haute42-s16").unwrap()
@@ -52,7 +52,7 @@ fn socd_and_dpad_mode() {
 
 #[test]
 fn the_fn_tap() {
-    use pad_proto::pad_config::Button;
+    use padii_proto::padii_config::Button;
     let actions = [
         (KeyAction::None, "none"),
         (KeyAction::Button(Button::South), "south"),

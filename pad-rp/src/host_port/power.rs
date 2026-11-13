@@ -21,7 +21,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use pad_config::Added;
+use padii_config::Added;
 
 /// The port runs in this boot: it started, or it starts now.
 static ON: AtomicBool = AtomicBool::new(false);

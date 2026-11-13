@@ -1,15 +1,15 @@
-//! The secret requests (2026-11-04) on the virtual pad, with pad-client
+//! The secret requests (2026-11-04) on the virtual pad, with padii-client
 //! against the firmware's own channel code, in the process: vpad's
 //! `Channel` on a RAM store. Load, status (the CRC matches), erase. The
 //! bytes are made up: no real key byte is in this file. vpad has no
 //! signer, so `in_use` is false and the counts are 0.
 
-use pad_client::{Client, ClientError, Ep0, TransportError};
-use pad_proto::ep0::Setup;
-use pad_proto::msg::Cap;
-use pad_proto::secret::{SecretKind, XSM3_LEN};
-use pad_proto::session::Seq;
 use pad_rp_host_tests::mode::Mode;
+use padii_client::{Client, ClientError, Ep0, TransportError};
+use padii_proto::ep0::Setup;
+use padii_proto::msg::Cap;
+use padii_proto::secret::{SecretKind, XSM3_LEN};
+use padii_proto::session::Seq;
 use vpad::channel::Channel;
 use vpad::gadget::Shared;
 
@@ -53,7 +53,7 @@ fn load_status_erase() {
     c.put_secret(&info, &mut seq, k, &bytes).unwrap();
     let r = c.secret_status(&info, &mut seq, k).unwrap();
     assert!(r.stored);
-    assert_eq!(r.crc, Some(pad_client::secret::crc(&bytes)), "the CRC of the bytes");
+    assert_eq!(r.crc, Some(padii_client::secret::crc(&bytes)), "the CRC of the bytes");
     assert!(!r.in_use, "no signer on vpad");
     assert_eq!((r.answered, r.refused, r.last_refusal), (0, 0, None));
 
@@ -61,7 +61,7 @@ fn load_status_erase() {
     let e = c.put_secret(&info, &mut seq, k, &bytes[..XSM3_LEN - 1]).unwrap_err();
     let ClientError::Refused(err) = e else { panic!("{e:?}") };
     assert_eq!(err.code, 209, "a wrong length: {err:?}");
-    assert_eq!(c.secret_status(&info, &mut seq, k).unwrap().crc, Some(pad_client::secret::crc(&bytes)));
+    assert_eq!(c.secret_status(&info, &mut seq, k).unwrap().crc, Some(padii_client::secret::crc(&bytes)));
 
     c.erase_secret(&info, &mut seq, k).unwrap();
     let r = c.secret_status(&info, &mut seq, k).unwrap();

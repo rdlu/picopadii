@@ -1,7 +1,7 @@
 //! The control channel's state machine (M2 part C, design §8.10): the
 //! firmware's USB side (`front.rs`) and core 1's work (`channel/`),
 //! with a fake USB (setup packets and data on EP0, frames on the vendor
-//! interface) and pad-store's mock flash in place of core 0.
+//! interface) and padii-store's mock flash in place of core 0.
 //!
 //! Every message, the retries, the eviction, `Busy`, a transaction whose
 //! CRC fails (nothing changes), a stale `Begin` (`301`), a newer config
@@ -33,9 +33,9 @@ fn hello_and_status_need_no_session_the_other_reads_do() {
     assert_ne!(second, token);
     let f = pad.ep0_in(Ep0Op::Hello(Hello { nonce: 7 })).unwrap();
     let Reply::Hello(h) = reply(&f) else { panic!() };
-    assert_eq!((h.magic, h.major, h.board, h.model_id), (pad_proto::HELLO_MAGIC, 2, BOARD.id, MODEL.id));
+    assert_eq!((h.magic, h.major, h.board, h.model_id), (padii_proto::HELLO_MAGIC, 2, BOARD.id, MODEL.id));
     assert_eq!((h.build_id, h.board_uid, h.key_count), ("test+", [1, 2, 3, 4, 5, 6, 7, 8], MODEL.keys.len() as u8));
-    assert_eq!(h.model_hash, pad_proto::model_hash(&BOARD, &MODEL));
+    assert_eq!(h.model_hash, padii_proto::model_hash(&BOARD, &MODEL));
     assert!(h.capabilities.has(Cap::VendorInterface) && h.capabilities.has(Cap::FactoryReset));
     assert!(!h.capabilities.has(Cap::RestartConfigIdentity));
     assert_eq!(h.staging_len, channel::STAGING_LEN as u16);
@@ -159,10 +159,10 @@ fn the_model_data_in_parts() {
     assert!(bytes.len() <= channel::MODEL_DATA_LEN);
     let mut want = [0u8; 4096];
     let mut c = minicbor::encode::write::Cursor::new(&mut want[..]);
-    minicbor::encode(pad_proto::ModelView::new(&BOARD, &MODEL), &mut c).unwrap();
+    minicbor::encode(padii_proto::ModelView::new(&BOARD, &MODEL), &mut c).unwrap();
     let n = c.position();
     assert_eq!(bytes, want[..n]);
-    assert_eq!(pad_proto::crc32(&bytes), pad_proto::model_hash(&BOARD, &MODEL));
+    assert_eq!(padii_proto::crc32(&bytes), padii_proto::model_hash(&BOARD, &MODEL));
     // Past the end.
     let e = pad.error(t, 99, &Request::GetSection(GetSection { section: SectionRef::Model, offset: 5000 }));
     assert_eq!(code(&e), Code::BadOffset);
@@ -322,7 +322,7 @@ fn a_transaction_writes_another_slot_and_save_keeps_it() {
     // A switch to it reads the overlay.
     seq += 1;
     pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 3, persist: false, confirm: None }));
-    assert_eq!((pad.cfg.slot, pad.cfg.profile.settings.socd), (3, pad_core::SocdMode::UpPriority));
+    assert_eq!((pad.cfg.slot, pad.cfg.profile.settings.socd), (3, padii_core::SocdMode::UpPriority));
     assert_eq!(pad.status().profile, 3);
     seq += 1;
     pad.done(t, seq, &Request::Save(Save { force: None }));
@@ -355,7 +355,7 @@ fn a_failed_apply_changes_nothing() {
     // A section that does not validate (a key not on the model): the
     // good one with it is not applied either.
     let mut map = KeyMap::new();
-    map.set(pad_boards::KeyId(99), KeyAction::None).unwrap();
+    map.set(padii_boards::KeyId(99), KeyAction::None).unwrap();
     let bad = record(&ProfileRecord { map: Some(map), ..profile_rec(SocdCode::Neutral) });
     let f = pad.transaction(t, &mut seq, &[(SectionRef::Profile(4), &p), (SectionRef::Profile(5), &bad)], false);
     let e = error_of(&f);
@@ -393,7 +393,7 @@ fn begin_with_a_stale_config_gen_is_refused() {
     let p = record(&profile_rec(SocdCode::Neutral));
     pad.done(t, 4, &Request::Put(Put { section: SectionRef::Profile(2), offset: 0, bytes: &p }));
     pad.done(t, 5, &Request::SetProfileMeta(SetProfileMeta { slot: 0, name: WireText::new("y"), enabled: None }));
-    let apply = Request::Apply(Apply { len: p.len() as u32, crc: pad_proto::crc32(&p) });
+    let apply = Request::Apply(Apply { len: p.len() as u32, crc: padii_proto::crc32(&p) });
     assert_eq!(code(&pad.error(t, 6, &apply)), Code::ConfigChanged);
     assert_eq!(pad.profiles().len(), 1);
 }
@@ -443,7 +443,7 @@ fn presets_named_must_exist() {
     let e = &l.entries.iter().next().unwrap();
     assert_eq!((e.slot, e.name.clone()), (2, WireText::new("Fire").unwrap()));
     let bytes = pad.section(t, &mut seq, SectionRef::LedPreset(2));
-    assert_eq!(e.hash, pad_proto::crc32(&bytes));
+    assert_eq!(e.hash, padii_proto::crc32(&bytes));
     // In use: not cleared.
     seq += 1;
     let e = pad.error(t, seq, &Request::ClearLedPreset(ClearLedPreset { slot: 2 }));
@@ -597,7 +597,7 @@ fn the_game_slot_runs_in_place_of_the_active_profile() {
     let Reply::Done { done, .. } = reply(&f) else { panic!() };
     assert!(done.game_hash.is_some());
     assert_ne!(pad.status().flags & status_flags::GAME_SLOT, 0);
-    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, pad_core::SocdMode::FirstWins);
+    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, padii_core::SocdMode::FirstWins);
     assert_eq!(pad.status().flags & status_flags::UNSAVED, 0, "never saved");
     assert!(!pad.section(t, &mut seq, SectionRef::GameSlot).is_empty());
     seq += 1;
@@ -741,20 +741,20 @@ struct Watching<'a, 'f> {
 }
 
 impl Storage for Watching<'_, '_> {
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
         let mut buf = [0u8; 512];
         let op = Ep0Op::Collect { seq: self.seq };
         let n = self.front.with(|f| f.control_in(&op.setup(512), &NOW, || 1, &mut buf)).unwrap();
         self.seen.push(header(&buf[..n]));
         self.flash.load(key, out).await
     }
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
         self.flash.save(key, bytes).await
     }
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error> {
         self.flash.remove(key).await
     }
-    async fn format(&mut self) -> Result<(), pad_store::Error> {
+    async fn format(&mut self) -> Result<(), padii_store::Error> {
         self.flash.format().await
     }
     async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
@@ -766,7 +766,7 @@ impl Storage for Watching<'_, '_> {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.flash.write_images(slot, parts).await
     }
-    fn usage(&mut self) -> Option<pad_store::Usage> {
+    fn usage(&mut self) -> Option<padii_store::Usage> {
         self.flash.usage()
     }
 }
@@ -835,11 +835,11 @@ fn a_switch_takes_the_slots_overlay_into_the_ram_config() {
     pad.transaction(t, &mut seq, &[(SectionRef::Profile(3), &p)], false);
     seq += 1;
     pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 3, persist: false, confirm: None }));
-    assert_eq!((pad.cfg.slot, pad.cfg.profile.settings.socd), (3, pad_core::SocdMode::UpPriority));
+    assert_eq!((pad.cfg.slot, pad.cfg.profile.settings.socd), (3, padii_core::SocdMode::UpPriority));
     assert_eq!(pad.cfg.unsaved_parts().collect::<Vec<_>>(), [config::Part::Profile]);
     assert_ne!(pad.status().flags & status_flags::UNSAVED, 0);
     // A later edit, then a save: the edit is what the flash gets.
-    pad.cfg.edit_profile(|p| p.settings.socd = pad_core::SocdMode::FirstWins);
+    pad.cfg.edit_profile(|p| p.settings.socd = padii_core::SocdMode::FirstWins);
     seq += 1;
     pad.done(t, seq, &Request::Save(Save { force: None }));
     assert_eq!(pad.status().flags & status_flags::UNSAVED, 0);
@@ -849,7 +849,7 @@ fn a_switch_takes_the_slots_overlay_into_the_ram_config() {
     let mut seq = 0;
     seq += 1;
     pad.done(t, seq, &Request::SetProfile(SetProfile { slot: 3, persist: false, confirm: None }));
-    assert_eq!(pad.cfg.profile.settings.socd, pad_core::SocdMode::FirstWins);
+    assert_eq!(pad.cfg.profile.settings.socd, padii_core::SocdMode::FirstWins);
 
     // Undo: a slot written in the overlay, switched to, its change undone
     // in RAM: nothing unsaved.
@@ -1179,7 +1179,7 @@ fn a_pc_change_shows_briefly_in_zen_and_in_off() {
 /// Each change's banner fits in every theme.
 #[test]
 fn the_pc_banners_fit_in_every_theme() {
-    use pad_screen::FrameBuffer;
+    use padii_screen::FrameBuffer;
     let all = [
         Pc::Applied,
         Pc::Saved,
@@ -1194,11 +1194,11 @@ fn the_pc_banners_fit_in_every_theme() {
     ];
     assert_eq!(Message::Pc(Pc::Profile(1)).text().1.as_str(), "profile P2");
     assert_eq!(Message::Pc(Pc::Mode(Mode::Hid)).text().1.as_str(), "mode HID");
-    for theme in pad_screen::themes::THEMES {
+    for theme in padii_screen::themes::THEMES {
         for pc in all {
             let (title, value) = Message::Pc(pc).text();
             let mut fb = FrameBuffer::new();
-            assert!(pad_screen::draw_banner(&mut fb, theme, title, &value).unwrap(), "{} {pc:?}", theme.id);
+            assert!(padii_screen::draw_banner(&mut fb, theme, title, &value).unwrap(), "{} {pc:?}", theme.id);
         }
     }
 }

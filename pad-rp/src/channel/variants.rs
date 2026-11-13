@@ -5,7 +5,7 @@
 //!   the variants' flash area (core 0's storage task, `storage.rs`): pass 2
 //!   of `Apply` saves or deletes it at once, after the images and before
 //!   the config sections. `Save` and `Revert` do not touch it.
-//! - **The check** (pass 1 of `Apply`): the bytes decode as pad-config's
+//! - **The check** (pass 1 of `Apply`): the bytes decode as padii-config's
 //!   `VariantRecord` and pass its `check`, and the canonical encoding fits
 //!   1024 bytes. An empty section deletes the variant. The record (about
 //!   1.8 KB) is the service's, in its static: never on core 1's stack
@@ -27,9 +27,9 @@
 
 use super::*;
 use crate::channel::macros::macro_error_at;
-use pad_config::{MAX_VARIANT_LEN, VariantError, decode_variant_into, encode_variant};
-use pad_proto::variant::LIST_ENTRIES;
-use pad_proto::{VariantEntry, VariantList, VariantUse};
+use padii_config::{MAX_VARIANT_LEN, VariantError, decode_variant_into, encode_variant};
+use padii_proto::variant::LIST_ENTRIES;
+use padii_proto::{VariantEntry, VariantList, VariantUse};
 
 /// The variant IDs: 0–255.
 const IDS: usize = 256;
@@ -86,8 +86,8 @@ pub const NAMES: usize = 16;
 
 struct Name {
     id: Option<u8>,
-    name: heapless::String<{ pad_config::VARIANT_NAME_LEN }>,
-    label: heapless::String<{ pad_config::VARIANT_SHORT_LEN }>,
+    name: heapless::String<{ padii_config::VARIANT_NAME_LEN }>,
+    label: heapless::String<{ padii_config::VARIANT_SHORT_LEN }>,
 }
 
 impl Default for Names {
@@ -129,7 +129,7 @@ impl Names {
     /// Keeps the name and the label of `rec` for `id`: in a free entry,
     /// else over one that `keep` does not name, else over the next one in
     /// turn.
-    fn put(&mut self, id: u8, rec: &pad_config::VariantRecord, keep: &[u8]) {
+    fn put(&mut self, id: u8, rec: &padii_config::VariantRecord, keep: &[u8]) {
         self.forget(id);
         let free = self.entries.iter().position(|e| e.id.is_none_or(|i| !keep.contains(&i)));
         let at = free.unwrap_or_else(|| {
@@ -168,9 +168,9 @@ fn variant_error(id: u8, e: &VariantError) -> Error {
         VariantError::NameTooLong => (Code::TooLong, "name"),
         VariantError::ShortTooLong => (Code::TooLong, "short"),
     };
-    let mut path = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
+    let mut path = heapless::String::<{ padii_proto::error::PATH_LEN }>::new();
     let _ = write!(path, "variant[{id}].{field}");
-    let mut text = heapless::String::<{ pad_proto::error::TEXT_LEN }>::new();
+    let mut text = heapless::String::<{ padii_proto::error::TEXT_LEN }>::new();
     let _ = write!(text, "{e}");
     Error { text: Some(WireText::Ok(text)), path: Some(WireText::Ok(path)), ..Error::new(code) }
 }
@@ -273,7 +273,7 @@ impl Service {
     /// `ListVariants { first }`: at most [`LIST_ENTRIES`] variants from
     /// `first` on. A variant that core 1 has no hash for is read once.
     pub(super) async fn list_variants<S: Storage>(&mut self, storage: &mut S, first: u8) -> Result<VariantList, Error> {
-        let mut list = VariantList { entries: pad_proto::List::new(), next: None, storage: variant_use(storage) };
+        let mut list = VariantList { entries: padii_proto::List::new(), next: None, storage: variant_use(storage) };
         let mut buf = [0u8; MAX_SECTION_LEN];
         for id in first..=u8::MAX {
             let Some(len) = storage.variant_len(id) else {

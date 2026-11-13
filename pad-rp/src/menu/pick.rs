@@ -28,7 +28,7 @@ use super::{
 use crate::config::Config;
 use crate::layer::{Ctx, Layer, Outcome};
 use heapless::String;
-use pad_boards::KeyId;
+use padii_boards::KeyId;
 
 /// The values that a row's value list shows ([`MenuPage::pick_list`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -217,9 +217,9 @@ pub fn keep_pick(page: MenuPage, cfg: &mut Config, ctx: &Ctx) -> bool {
                 // A pick with no `BlinkBy` of its own keeps the profile's.
                 RumbleRow::Effect => {
                     let by = effect_picks(from).get(usize::from(effect)).and_then(|e| e.by).unwrap_or(p.blink_by);
-                    pad_config::Rumble { effect: picked.effect, blink_by: by, ..p }
+                    padii_config::Rumble { effect: picked.effect, blink_by: by, ..p }
                 }
-                RumbleRow::Colour => pad_config::Rumble { colour: picked.colour, ..p },
+                RumbleRow::Colour => padii_config::Rumble { colour: picked.colour, ..p },
                 RumbleRow::Speed => return false,
             };
             if p == v {

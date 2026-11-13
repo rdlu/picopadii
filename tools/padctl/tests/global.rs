@@ -7,15 +7,15 @@
 
 #![allow(clippy::result_large_err, reason = "the scripted pad answers with the wire's `Error`, as the firmware does")]
 
-use pad_boards::{Board, Model};
-use pad_client::*;
-use pad_proto::ep0::{Ep0Op, Setup};
-use pad_proto::frame::{Header, MAX_FRAME_LEN};
-use pad_proto::msg::*;
-use pad_proto::pad_config::{GlobalRecord, decode_section, encode_section};
-use pad_proto::session::Seq;
-use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
 use padctl::global::{self, Saved, SetOptions};
+use padii_boards::{Board, Model};
+use padii_client::*;
+use padii_proto::ep0::{Ep0Op, Setup};
+use padii_proto::frame::{Header, MAX_FRAME_LEN};
+use padii_proto::msg::*;
+use padii_proto::padii_config::{GlobalRecord, decode_section, encode_section};
+use padii_proto::session::Seq;
+use padii_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
 
 const TOKEN: u32 = 0x1357_9BDF;
 /// The confirm token of the scripted pad's `302`.
@@ -27,8 +27,8 @@ fn s16() -> (&'static Board, &'static Model) {
 
 fn info() -> PadInfo {
     PadInfo {
-        major: pad_proto::MAJOR,
-        minor: pad_proto::MINOR,
+        major: padii_proto::MAJOR,
+        minor: padii_proto::MINOR,
         token: TOKEN,
         build_id: "test".into(),
         board: "haute42-cosmox".into(),
@@ -36,7 +36,7 @@ fn info() -> PadInfo {
         model_id: "haute42-s16".into(),
         board_uid: [0; 8],
         caps: Cap::ALL.iter().map(|c| *c as u16).collect(),
-        modes: vec![pad_proto::InputMode::XInput],
+        modes: vec![padii_proto::InputMode::XInput],
         model_hash: 0,
         key_count: 16,
         slot_count: 16,
@@ -247,7 +247,7 @@ impl Sim {
 
     fn status(&self) -> Vec<u8> {
         let s = StatusReply {
-            mode: Some(pad_proto::InputMode::XInput),
+            mode: Some(padii_proto::InputMode::XInput),
             profile: 0,
             flags: if self.unsaved() { status_flags::UNSAVED } else { 0 },
             uptime_ms: 1,
@@ -400,7 +400,7 @@ fn several_fields_at_once_and_no_save() {
     let a = &out.after;
     assert_eq!(
         (a.turbo_rate, a.led_brightness, a.sidebar, a.inverted_bar, a.keep_layer_open),
-        (Some(20), Some(80), Some(pad_proto::pad_config::Sidebar::Icons), Some(true), Some(true))
+        (Some(20), Some(80), Some(padii_proto::padii_config::Sidebar::Icons), Some(true), Some(true))
     );
     assert!(c.dev.saves.is_empty(), "--no-save sends no Save");
     assert_eq!(c.dev.flash(), dec(&owners_flash()), "the flash as it was");
@@ -427,7 +427,7 @@ fn zen_tap_off_and_back() {
 /// the flash).
 #[test]
 fn added_relay_merge_and_back() {
-    use pad_proto::pad_config::Added;
+    use padii_proto::padii_config::Added;
     let (c, r, _) = set(Sim::new(owners_flash()), &["added=relay"], SAVE);
     let out = r.unwrap();
     assert_eq!((out.before.added, out.after.added), (None, Some(Added::Relay)));
@@ -452,7 +452,7 @@ fn added_relay_merge_and_back() {
 fn name_set_and_cleared() {
     let (c, r, _) = set(Sim::new(owners_flash()), &["name=  Pad do Rodrigo "], SAVE);
     let out = r.unwrap();
-    let want = pad_proto::pad_config::WireText::new("Pad do Rodrigo");
+    let want = padii_proto::padii_config::WireText::new("Pad do Rodrigo");
     assert_eq!((out.before.name, out.after.name.clone()), (None, want.clone()));
     assert_eq!(c.dev.flash().name, want);
     let (board, model) = s16();
@@ -474,8 +474,8 @@ fn name_set_and_cleared() {
 fn default_mode_and_theme() {
     let (c, r, log) = set(Sim::new(owners_flash()), &["default_mode=hid", "theme=tiny8"], SAVE);
     let out = r.unwrap();
-    assert_eq!(out.after.default_mode, Some(pad_proto::InputMode::Hid));
-    assert_eq!(c.dev.flash().theme.unwrap(), pad_proto::pad_config::WireText::new("tiny8").unwrap());
+    assert_eq!(out.after.default_mode, Some(padii_proto::InputMode::Hid));
+    assert_eq!(c.dev.flash().theme.unwrap(), padii_proto::padii_config::WireText::new("tiny8").unwrap());
     assert!(log.iter().any(|l| l.contains("next plug-in")), "{log:?}");
     // Back to the defaults: nothing of them left in the flash.
     let (c, r, _) = set(c.dev, &["default_mode=default", "theme=default"], SAVE);
@@ -531,11 +531,11 @@ fn a_refused_apply_changes_nothing() {
 
     // Through set_global: the pad refuses the Apply (216, a preset check
     // padctl does not do); no Save follows.
-    sim.refuse_apply = Some(Error::from_config(&pad_proto::pad_config::ConfigError {
-        section: pad_proto::pad_config::SectionId::Global,
+    sim.refuse_apply = Some(Error::from_config(&padii_proto::padii_config::ConfigError {
+        section: padii_proto::padii_config::SectionId::Global,
         field: "led_colours",
         key: None,
-        kind: pad_proto::pad_config::ErrorKind::NoPreset,
+        kind: padii_proto::padii_config::ErrorKind::NoPreset,
     }));
     let (c, r, _) = set(sim, &["fn_hold_ms=default"], SAVE);
     let e = r.unwrap_err();

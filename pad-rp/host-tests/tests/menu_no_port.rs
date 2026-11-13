@@ -4,9 +4,9 @@
 
 #![cfg(not(feature = "host-port"))]
 
-use pad_boards::haute42_cosmox::S13;
 use pad_rp_host_tests::board::MODEL;
 use pad_rp_host_tests::menu::{Entry, entries};
+use padii_boards::haute42_cosmox::S13;
 
 #[test]
 fn no_controller_entry() {

@@ -11,7 +11,7 @@
 
 use des::cipher::{BlockCipherEncrypt, KeyInit};
 use des::{Des, TdesEde2};
-use pad_proto::secret::{XSM3_LEN, XSM3_REFUSALS};
+use padii_proto::secret::{XSM3_LEN, XSM3_REFUSALS};
 use sha1::{Digest, Sha1};
 use xsm3::{Identity, KeyMaterial, Session};
 use xsm3_check::exchange::{Answer, BUSY, Exchange, Out, READY, Step, request, serial_of};
@@ -222,7 +222,7 @@ fn wrong_keys_show_as_a_mac_refusal() {
     assert_eq!(XSM3_REFUSALS[2], "mac");
 }
 
-/// The refusal codes are pad-proto's names, in order.
+/// The refusal codes are padii-proto's names, in order.
 #[test]
 fn the_refusal_codes() {
     use xsm3::Error;

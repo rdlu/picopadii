@@ -2,7 +2,7 @@
 //! one is open, and the labels the OLED shows on the keys (the
 //! which-key view).
 //!
-//! Core 0's [`pad_core::SystemKeys`] opens a layer, sends the neutral
+//! Core 0's [`padii_core::SystemKeys`] opens a layer, sends the neutral
 //! report and reports each key pressed; core 1's config service runs
 //! [`Layer::press`] on the RAM config and carries out the [`Outcome`]
 //! (a save, a profile switch, a restart in another mode, the close).
@@ -11,7 +11,7 @@
 //!
 //! | Entry | Opens |
 //! |---|---|
-//! | Fn held alone ([`pad_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
+//! | Fn held alone ([`padii_config::DEFAULT_FN_HOLD_MS`]), Fn + Home, the fallback combo | the menu ([`crate::menu`]) |
 //! | Fn + Start | the **quick settings** layer: LEDs, SOCD, D-pad, the input mode, the theme |
 //! | Fn + Select (S1) | the **variant layer** (2026-11-11, configuration §7.1.2; it replaced the user layer): the favourite and recent variants, the Variant page |
 //! | Fn + Capture (A2) | the **profiles** layer: P1–P16, one slot per key ([`PROFILE_KEYS`]), and the Profiles page |
@@ -60,20 +60,20 @@ use crate::suspend::Sign;
 use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::String;
-use pad_boards::{KeyId, Model};
-use pad_config::{
+use padii_boards::{KeyId, Model};
+use padii_config::{
     DEFAULT_LED_BRIGHTNESS, EffectChoice, InputMode, LedColours, MAX_LED_BRIGHTNESS, MAX_PROFILES, QuickFn,
 };
-use pad_core::{DpadMode, SocdMode};
+use padii_core::{DpadMode, SocdMode};
 
-/// The most keys a model may have (pad-screen's masks are `u32`).
+/// The most keys a model may have (padii-screen's masks are `u32`).
 pub const MAX_KEYS: usize = 32;
 
 /// The brightness steps, in percent (perceived), of the brightness keys
 /// and the menu's brightness row: the brightness ladder
-/// (`pad_lights::LADDER`, owner round 18: finer at the low end). A
+/// (`padii_lights::LADDER`, owner round 18: finer at the low end). A
 /// profile's key colours (field 17) step along the same ladder.
-pub const BRIGHTNESS_STEPS: [u8; 14] = pad_lights::LADDER;
+pub const BRIGHTNESS_STEPS: [u8; 14] = padii_lights::LADDER;
 
 /// The OLED marks a brightness below this (percent) with a warning
 /// (owner, 2026-10-29): "the colors start to use only the basic RGB,
@@ -145,7 +145,7 @@ pub const PROFILE_KEYS: [Option<KeyId>; MAX_PROFILES] = [
 /// §7.1.2: the face buttons and R1, L1), favourite 1 first, in the
 /// profiles layer's reading order: the right hand's top row (B3, B4,
 /// R1, L1), then B1, B2.
-pub const FAVOURITE_KEYS: [KeyId; pad_config::MAX_FAVOURITES] =
+pub const FAVOURITE_KEYS: [KeyId; padii_config::MAX_FAVOURITES] =
     [keys::B3, keys::B4, keys::R1, keys::L1, keys::B1, keys::B2];
 
 /// The variant layer's recent keys: R2 the last variant before the
@@ -164,9 +164,9 @@ pub const LIST_KEY: KeyId = keys::UP;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct VariantKeys {
     /// The profile's `variants` list, in its order: `ids[..count]`.
-    pub ids: [u8; pad_config::MAX_PROFILE_VARIANTS],
+    pub ids: [u8; padii_config::MAX_PROFILE_VARIANTS],
     pub count: u8,
-    pub favourites: [Option<u8>; pad_config::MAX_FAVOURITES],
+    pub favourites: [Option<u8>; padii_config::MAX_FAVOURITES],
     /// The recent variants, the last one first.
     pub recent: [Option<u8>; 2],
     pub active: Option<u8>,
@@ -176,9 +176,9 @@ pub struct VariantKeys {
 
 impl VariantKeys {
     pub const NONE: Self = Self {
-        ids: [0; pad_config::MAX_PROFILE_VARIANTS],
+        ids: [0; padii_config::MAX_PROFILE_VARIANTS],
         count: 0,
-        favourites: [None; pad_config::MAX_FAVOURITES],
+        favourites: [None; padii_config::MAX_FAVOURITES],
         recent: [None; 2],
         active: None,
         game: false,
@@ -263,8 +263,8 @@ pub enum Open {
 
 impl Open {
     /// The page of each of core 0's entry points.
-    pub const fn of(how: pad_core::Opened) -> Self {
-        use pad_core::Opened as O;
+    pub const fn of(how: padii_core::Opened) -> Self {
+        use padii_core::Opened as O;
         match how {
             O::LongHold | O::FnHome | O::Combo => Open::Menu,
             O::FnStart => Open::Layer(Which::Quick),
@@ -1172,7 +1172,7 @@ pub fn shift_press(
 ) -> Option<Outcome> {
     match cfg.profile.shift.get(key) {
         Some(&action) if action.is_system() => {
-            let slot = cycle(cfg, action == pad_config::KeyAction::ProfileNext);
+            let slot = cycle(cfg, action == padii_config::KeyAction::ProfileNext);
             Some(shift_action(action, cfg, slot))
         }
         _ if cfg.profile.fn_toggles_turbo(model, key) => Some(toggle_turbo(cfg, model, key)),
@@ -1181,14 +1181,14 @@ pub fn shift_press(
 }
 
 /// A system action of the shift layer (Fn + key, M2 part C): the key's
-/// shift entry is one of [`KeyAction::SYSTEM`](pad_config::KeyAction).
+/// shift entry is one of [`KeyAction::SYSTEM`](padii_config::KeyAction).
 /// The same changes as the layer's quick functions, in RAM; no page
 /// opens. `cycle` is the slot that profile next/prev goes to (the config
 /// service knows which slots hold a profile in the cycle); it does not
 /// switch while the active profile has unsaved changes (no prompt
 /// outside the layer: a message says so).
-pub fn shift_action(a: pad_config::KeyAction, cfg: &mut Config, cycle: Option<u8>) -> Outcome {
-    use pad_config::KeyAction as K;
+pub fn shift_action(a: padii_config::KeyAction, cfg: &mut Config, cycle: Option<u8>) -> Outcome {
+    use padii_config::KeyAction as K;
     let msg = |m| Outcome { message: Some(m), ..Outcome::default() };
     match a {
         K::SocdCycle => {

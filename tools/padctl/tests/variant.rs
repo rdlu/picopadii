@@ -1,12 +1,12 @@
 //! `variant` and `set profile variants=…` (2026-11-11): the words and the
-//! text of a variant, against pad-proto's golden fixture.
+//! text of a variant, against padii-proto's golden fixture.
 
-use pad_proto::pad_config::{ProfileRecord, SCHEMA_VERSION};
 use padctl::{profile, variant};
+use padii_proto::padii_config::{ProfileRecord, SCHEMA_VERSION};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

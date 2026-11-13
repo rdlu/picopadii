@@ -9,8 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-pad-boards.workspace = true
-pad-config.workspace = true
+padii-boards.workspace = true
+padii-config.workspace = true
 # The firmware's pure modules (pad-rp/src, included by path): the boot
 # keys, the menu keys, the Fn layer's labels, as the firmware has them.
 pad-rp-host-tests = { path = "../../pad-rp/host-tests" }

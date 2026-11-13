@@ -125,7 +125,7 @@
 //!   - *Stats* and *Credits* (in Maintenance; owner, 2026-11-03 as one
 //!     About page, split 2026-11-10): the firmware, the device and the
 //!     state now; the fonts, the libraries and the thanks. Read-only
-//!     (`pad_screen::menu::about`). Up/Down
+//!     (`padii_screen::menu::about`). Up/Down
 //!     scroll a row (with the auto-repeat), L2/R2 [`VISIBLE`] rows; both
 //!     stop at the ends ([`Ctx::about_last`]). Back goes back to the
 //!     submenu.
@@ -156,12 +156,12 @@ use crate::mode::Mode;
 use crate::zen::Calm;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
-use pad_boards::{KeyId, Model};
-use pad_config::{
+use padii_boards::{KeyId, Model};
+use padii_config::{
     ColourSet, DEFAULT_LED_SPEED, DEFAULT_THEME, EffectChoice, EffectSpeed, InputMode, LedColours, LedEffect,
     MAX_FN_HOLD_MS, MAX_PROFILES, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE, Sidebar,
 };
-use pad_core::{DpadMode, SocdMode};
+use padii_core::{DpadMode, SocdMode};
 
 // A path, so that the host tests (which include this file by its path)
 // find it too.
@@ -228,12 +228,12 @@ pub const REPEAT_DELAY_MS: u64 = 400;
 pub const REPEAT_EVERY_MS: u64 = 80;
 
 /// The lines of a list that show at once (a longer one scrolls): five
-/// since round 14, as pad-screen draws (`pad_screen::menu::VISIBLE`).
+/// since round 14, as padii-screen draws (`padii_screen::menu::VISIBLE`).
 pub const VISIBLE: u8 = 5;
 
 /// The lines of the theme list that show at once: each theme's name is
-/// in its bar font (owner, 2026-10-28), so four lines fit, as pad-screen
-/// draws (`pad_screen::menu::PREVIEW_VISIBLE`).
+/// in its bar font (owner, 2026-10-28), so four lines fit, as padii-screen
+/// draws (`padii_screen::menu::PREVIEW_VISIBLE`).
 pub const THEME_LIST_VISIBLE: u8 = 4;
 
 /// The entries of the list.
@@ -450,7 +450,7 @@ pub const HOLD_RANGE_MS: core::ops::RangeInclusive<u16> = MIN_FN_HOLD_MS..=MAX_F
 const _: () = assert!(MIN_FN_HOLD_MS.is_multiple_of(HOLD_STEP_MS) && MAX_FN_HOLD_MS.is_multiple_of(HOLD_STEP_MS));
 // A hold to open the menu is never as short as a tap (round 12, 300 ms):
 // a quick press must stay a tap, and the range keeps it so.
-const _: () = assert!(MIN_FN_HOLD_MS as u64 * 1000 > pad_core::fnkey::TAP_MAX_US);
+const _: () = assert!(MIN_FN_HOLD_MS as u64 * 1000 > padii_core::fnkey::TAP_MAX_US);
 
 /// A menu hold on the Turbo page: `3.0 s` (tenths; the page's values are
 /// half seconds, one set from the PC may be finer).
@@ -534,9 +534,9 @@ impl ThemeRow {
 
 /// The Bar row's values, in the order Left/Right cycle them: not set
 /// (the theme's own choice, shown "Auto"), normal, inverted. The same
-/// order as pad-screen's `menu::BAR_VALUES`.
+/// order as padii-screen's `menu::BAR_VALUES`.
 pub const BAR_CHOICES: [Option<bool>; 3] = [None, Some(false), Some(true)];
-/// The Sidebar row's values: not set, text, icons (pad-screen's
+/// The Sidebar row's values: not set, text, icons (padii-screen's
 /// `menu::SIDEBAR_VALUES`).
 pub const SIDEBAR_CHOICES: [Option<Sidebar>; 3] = [None, Some(Sidebar::Text), Some(Sidebar::Icons)];
 
@@ -672,7 +672,7 @@ pub enum MenuPage {
     /// chosen.
     Rumble {
         row: RumbleRow,
-        from: pad_config::Rumble,
+        from: padii_config::Rumble,
         effect: u8,
         colour: u8,
         speed: u8,

@@ -17,12 +17,12 @@
 //! clock's numbers come with [`Record::tick`] and [`Record::late`]. The
 //! times are in ms since the boot: the log of the last events has them.
 
-use pad_proto::host::{
+use padii_proto::host::{
     HostControl, HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure, HostInterface,
     HostPortReply, HostReport, HostSendReply, HostSendResult, HostSpeed, MAX_HOST_CONTROL_IN, MAX_HOST_CONTROL_OUT,
     MAX_HOST_INTERFACES, MAX_HOST_REPORT, MAX_LATE_PLACES,
 };
-use pad_proto::list::List;
+use padii_proto::list::List;
 
 /// `bDescriptorType` of a configuration descriptor (USB 2.0 §9.4, table
 /// 9-5).

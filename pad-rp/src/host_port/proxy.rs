@@ -20,9 +20,9 @@ use crate::host_record::Endpoint;
 use crate::{capture, proxy, stall};
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_usb::driver::host::PipeError;
-use pad_identity::switch_pro::host::{SERIAL_STRING, STRING_LEN};
-use pad_proto::capture::{EP0_IN, Event};
-use pad_proto::host::HostSendResult;
+use padii_identity::switch_pro::host::{SERIAL_STRING, STRING_LEN};
+use padii_proto::capture::{EP0_IN, Event};
+use padii_proto::host::HostSendResult;
 
 /// The string reads of this enumeration are done.
 static STRINGS_DONE: AtomicBool = AtomicBool::new(false);

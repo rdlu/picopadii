@@ -2,10 +2,10 @@
 //! from core 1 to core 0, its torn read, the drop of a stale record, and
 //! the rumble's level steps.
 
-use pad_core::merge::Added;
-use pad_core::{Buttons, Dpad};
-use pad_identity::switch_pro::{IMU_LEN, button};
 use pad_rp_host_tests::merge::*;
+use padii_core::merge::Added;
+use padii_core::{Buttons, Dpad};
+use padii_identity::switch_pro::{IMU_LEN, button};
 
 fn sample() -> (Added, [u8; IMU_LEN]) {
     let a = Added { buttons: Buttons(0x0003_2001), dpad: Dpad(0x05), left: [-32767, 1200], right: [32767, -1] };

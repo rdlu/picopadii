@@ -6,7 +6,7 @@
 //! - The USB buttons (`south`, `dpad-up`, the aliases `a`, `lb`, `l3`):
 //!   they go to the report as they are, past the firmware's input pass.
 //! - The pad's own keys: `key-` and the model's key name (`key-b1`,
-//!   `key-s2`, `key-l3`, `key-turbo`; the S16's model file in pad-boards),
+//!   `key-s2`, `key-l3`, `key-turbo`; the S16's model file in padii-boards),
 //!   and `key-fn` for the model's Fn key (the S16's `turbo`). The key's pin
 //!   is held. The firmware's input pass takes the pins (the debounce, the
 //!   Fn key and its layers, the pin map, SOCD), and core 1's part runs the
@@ -25,8 +25,8 @@
 //! The stdin protocol takes one state per line and holds it until the
 //! next line. `quit` (or end of input) stops the pad.
 
-use pad_core::{Buttons, Dpad, Frame, PinSample};
 use pad_rp_host_tests::board::{BOARD, MODEL};
+use padii_core::{Buttons, Dpad, Frame, PinSample};
 use std::time::Duration;
 
 /// What the pad holds: buttons and D-pad directions, all digital, and
@@ -49,7 +49,7 @@ impl Held {
 }
 
 /// The pins `gpioN` can name: the learn identity's 48.
-const PINS: u32 = pad_identity::learn::PINS as u32;
+const PINS: u32 = padii_identity::learn::PINS as u32;
 
 /// The prefix of the pad's own keys: `key-b1`.
 pub const KEY_PREFIX: &str = "key-";

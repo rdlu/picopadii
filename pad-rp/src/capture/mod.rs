@@ -15,7 +15,7 @@
 //! **Recording** (core 0, in the USB path): [`driver`] wraps the
 //! embassy-rp USB driver. Each SETUP packet, each EP0 data stage, each
 //! packet on the other endpoints and each bus event goes into the RAM log
-//! ([`LOG`], pad-proto's `capture::Recorder`): an atomic load when no
+//! ([`LOG`], padii-proto's `capture::Recorder`): an atomic load when no
 //! capture is armed; else a short lock and a copy of at most 72 bytes.
 //! No flash, no wait, no allocation. The clock is µs since the boot.
 //!
@@ -53,7 +53,7 @@ use defmt::{info, warn};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Instant, Timer};
 use embedded_storage_async::nor_flash::NorFlash;
-use pad_proto::capture::{self as log, Event, HEADER_LEN, MARKER_PAGE_LEN, Recorder, Side, Stop, Stream};
+use padii_proto::capture::{self as log, Event, HEADER_LEN, MARKER_PAGE_LEN, Recorder, Side, Stop, Stream};
 use portable_atomic::{AtomicBool, AtomicU8, AtomicU64};
 
 /// The RAM log and its flash area: 32 KB. The enumeration and the Switch
@@ -96,7 +96,7 @@ const _: () = assert!(REGION.start == 0x1D_8000);
 
 /// The arm marker's page, the area's last.
 pub const MARKER_AT: u32 = REGION.end - PAGE as u32;
-const _: () = assert!(REGION.start.is_multiple_of(pad_store::SECTOR) && LOG_LEN.is_multiple_of(PAGE));
+const _: () = assert!(REGION.start.is_multiple_of(padii_store::SECTOR) && LOG_LEN.is_multiple_of(PAGE));
 
 /// The RAM log. Core 0 writes it in the USB path; core 1 reads its
 /// counts for the OLED and seals it; core 0's storage task programs it.

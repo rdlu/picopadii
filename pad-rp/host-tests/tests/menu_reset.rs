@@ -6,14 +6,14 @@
 //! a release before that, Back and Home do nothing to the config. Back
 //! walks out one level at a time.
 
-use pad_boards::haute42_cosmox::S13;
-use pad_boards::{KeyId, Model};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::haute42_cosmox::S13;
+use padii_boards::{KeyId, Model};
 
 const THEMES: [&str; 1] = ["modern-b"];
 

@@ -1,13 +1,13 @@
-//! `Status` as text, from pad-proto's golden fixtures
-//! (`crates/pad-proto/tests/fixtures/`).
+//! `Status` as text, from padii-proto's golden fixtures
+//! (`crates/padii-proto/tests/fixtures/`).
 
-use pad_client::{mode_name, parse_status};
-use pad_proto::frame::Header;
 use padctl::status;
+use padii_client::{mode_name, parse_status};
+use padii_proto::frame::Header;
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> Vec<u8> {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 

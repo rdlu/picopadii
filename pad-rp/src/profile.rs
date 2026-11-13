@@ -3,9 +3,9 @@
 //! compiled.
 //!
 //! Since M2 part D the firmware runs the config from the storage
-//! (`config`), and an empty storage gives `pad-config`'s factory default.
+//! (`config`), and an empty storage gives `padii-config`'s factory default.
 //! The constants here are that factory data path as M1 had it: the host
-//! tests (`factory_profile.rs`) hold `pad-config`'s factory default equal
+//! tests (`factory_profile.rs`) hold `padii-config`'s factory default equal
 //! to them, so a pad with empty storage behaves as M1 did. The firmware
 //! itself no longer reads them (hence the `dead_code` allowances), except
 //! the learn pin map, the timing and the test combos.
@@ -19,8 +19,8 @@
 
 use crate::board::{self, gpio, keys};
 use crate::mode::Mode;
-use pad_boards::KeyId;
-use pad_core::{Action, Buttons, Dpad, PinMap, PinSample, Settings, SocdMode};
+use padii_boards::KeyId;
+use padii_core::{Action, Buttons, Dpad, PinMap, PinSample, Settings, SocdMode};
 
 const fn pin(id: KeyId) -> usize {
     gpio(id) as usize
@@ -84,7 +84,7 @@ pub const fn settings_for(mode: Mode) -> Settings {
 
 /// The debounce window (design §9.5): presses show at once, releases
 /// after this long with no pressed read.
-pub const DEBOUNCE_US: u32 = pad_core::debounce::DEFAULT_WINDOW_US;
+pub const DEBOUNCE_US: u32 = padii_core::debounce::DEFAULT_WINDOW_US;
 
 /// The key scan interval, in µs: a change waits at most this long before
 /// it is armed (design §9.6).

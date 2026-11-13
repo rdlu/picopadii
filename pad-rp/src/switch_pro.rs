@@ -1,5 +1,5 @@
 //! The Switch Pro identity on core 0 (M4 part A): one
-//! [`pad_identity::switch_pro::SwitchPro`] that the OUT endpoint's task
+//! [`padii_identity::switch_pro::SwitchPro`] that the OUT endpoint's task
 //! feeds and the input loop reads.
 //!
 //! - **OUT** (`main.rs`'s feedback task, and a HID SET_REPORT on EP0):
@@ -47,9 +47,9 @@ use crate::relay_delay::{self, DelayClock};
 use crate::{merge, proxy, relay, snapshot, zen};
 use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use pad_config::Added;
-use pad_core::Frame;
-use pad_identity::switch_pro::{
+use padii_config::Added;
+use padii_core::Frame;
+use padii_identity::switch_pro::{
     self, Calibration, DESCRIPTORS, IMU_LEN, REPORT_LEN, Source, SwitchPro, output as out_id,
 };
 

@@ -1,13 +1,13 @@
-//! pad-config's factory profile is the compiled M1 profile
+//! padii-config's factory profile is the compiled M1 profile
 //! (`pad-rp/src/profile.rs`), so the firmware can switch to it with no
 //! change in behaviour: the same pin map (the Turbo key unmapped), the
 //! same direction settings, the same default mode and boot keys.
 
-use pad_config::{InputMode, Slot, factory_default, factory_global};
-use pad_core::{Action, PinSample};
 use pad_rp_host_tests::board::{self, MODEL, keys};
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::profile::{self, BOOT_KEYS, DEFAULT_MODE, PIN_MAP, SETTINGS};
+use padii_config::{InputMode, Slot, factory_default, factory_global};
+use padii_core::{Action, PinSample};
 
 fn mode(m: InputMode) -> Mode {
     match m {
@@ -33,7 +33,7 @@ fn the_factory_profile_is_the_compiled_one() {
 
 #[test]
 fn an_empty_record_resolves_to_the_compiled_profile() {
-    let p = pad_config::ProfileRecord::default().resolve(Slot::Stored(0), &MODEL).unwrap();
+    let p = padii_config::ProfileRecord::default().resolve(Slot::Stored(0), &MODEL).unwrap();
     assert_eq!(p.to_runtime(&MODEL), (PIN_MAP, SETTINGS));
 }
 
@@ -45,7 +45,7 @@ fn the_factory_globals_have_the_compiled_boot_keys() {
     let mut want = BOOT_KEYS.to_vec();
     want.sort_by_key(|(k, _)| *k);
     assert_eq!(boot, want);
-    assert_eq!(pad_config::factory_meta().name.as_str(), profile::PROFILE_NAME);
+    assert_eq!(padii_config::factory_meta().name.as_str(), profile::PROFILE_NAME);
 
     // And the boot choice is the same for every combination of boot keys.
     let ids: Vec<_> = BOOT_KEYS.iter().map(|(k, _)| *k).collect();

@@ -31,23 +31,23 @@ rp235x = []
 clk-144 = []
 
 [dependencies]
-pad-core.workspace = true
-pad-identity.workspace = true
-pad-boards.workspace = true
+padii-core.workspace = true
+padii-identity.workspace = true
+padii-boards.workspace = true
 # config.rs: the schema and the store.
-pad-config.workspace = true
+padii-config.workspace = true
 # lights_input.rs: the composer's key sets.
-pad-lights.workspace = true
+padii-lights.workspace = true
 # front.rs, channel/: the control channel.
-pad-proto = { path = "../../crates/pad-proto" }
+padii-proto = { path = "../../crates/padii-proto" }
 minicbor = { workspace = true }
-pad-store = { path = "../../crates/pad-store" }
+padii-store = { path = "../../crates/padii-store" }
 embedded-storage-async = "0.4.1"
 heapless.workspace = true
 # channel/images.rs: the checks of the game screen's labels (2026-11-06).
-pad-screen.workspace = true
+padii-screen.workspace = true
 
-# The boot tests drive the store on pad-store's mock flash.
+# The boot tests drive the store on padii-store's mock flash.
 [dev-dependencies]
 embassy-futures = "0.1.2"
 # pace.rs: the input loop's wait on embassy-time's own Timer and Ticker,
@@ -56,7 +56,7 @@ embassy-time = { version = "0.5", features = ["mock-driver", "generic-queue-8"] 
 critical-section = { version = "1.2", features = ["std"] }
 # game_view.rs: a frame of the game screen, drawn as on the pad (the
 # label fonts are in these two themes).
-pad-screen = { workspace = true, features = ["modern-b", "tiny8"] }
+padii-screen = { workspace = true, features = ["modern-b", "tiny8"] }
 # boot2.rs: the generic 03h boot2 that the 144 MHz test build changes.
 rp2040-boot2 = "0.3.0"
 

@@ -22,7 +22,7 @@
 use embassy_usb::driver::{
     self, EndpointAddress, EndpointAllocError, EndpointError, EndpointInfo, EndpointType, Event, Unsupported,
 };
-use pad_proto::capture::{EP0_IN, EP0_OUT, Event as LogEvent};
+use padii_proto::capture::{EP0_IN, EP0_OUT, Event as LogEvent};
 
 /// The wrapped driver: `main` builds the USB device on it.
 pub struct Driver<D>(pub D);

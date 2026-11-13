@@ -1,4 +1,4 @@
-//! The global settings (pad-config's `GlobalRecord`) for `padctl get
+//! The global settings (padii-config's `GlobalRecord`) for `padctl get
 //! global` and `padctl set global`: the field names, the values as text,
 //! and the edits.
 //!
@@ -17,15 +17,15 @@
 //! validated here with the same `resolve` before anything is sent.
 
 use crate::leds;
-use pad_boards::{BOARDS, Board, Model};
-use pad_client::{Client, ClientError, Ep0, PadInfo};
-use pad_proto::msg::SectionRef;
-use pad_proto::pad_config::{
+use padii_boards::{BOARDS, Board, Model};
+use padii_client::{Client, ClientError, Ep0, PadInfo};
+use padii_proto::msg::SectionRef;
+use padii_proto::padii_config::{
     Added, Global, GlobalRecord, ID_LEN, InputMode, MAX_GLOBAL_LEN, PAD_NAME_LEN, SectionId, Sidebar, WireText,
     decode_section, encode_section, factory_global,
 };
-use pad_proto::session::Seq;
-use pad_proto::{Code, Group};
+use padii_proto::session::Seq;
+use padii_proto::{Code, Group};
 
 /// The fields `set global` changes, in record order.
 pub const FIELDS: [&str; 16] = [
@@ -68,14 +68,14 @@ pub fn encode(rec: &GlobalRecord) -> Result<Vec<u8>, String> {
     Ok(b[..n].to_vec())
 }
 
-/// pad-config's validation, as the pad's `Apply` does it (the LED preset
+/// padii-config's validation, as the pad's `Apply` does it (the LED preset
 /// slots aside: those `Apply` checks against the pad's presets).
 pub fn validate(rec: &GlobalRecord, board: &Board, model: &Model) -> Result<Global, String> {
     rec.resolve(model).map_err(|e| format!("{}", e.named(board)))
 }
 
 pub fn mode_name(m: InputMode) -> &'static str {
-    pad_client::mode_name(Some(m))
+    padii_client::mode_name(Some(m))
 }
 
 /// The keys of the modes in the menu order (`InputMode::MENU_ORDER`,
@@ -170,12 +170,12 @@ fn show_name(n: &str) -> String {
 }
 
 /// A global effect setting: not set is "from profile".
-fn effect(e: Option<pad_proto::pad_config::EffectChoice>) -> String {
+fn effect(e: Option<padii_proto::padii_config::EffectChoice>) -> String {
     e.map_or_else(|| "from-profile".to_string(), leds::show_choice)
 }
 
 /// A global colours setting: not set is "from profile".
-fn colours(c: Option<pad_proto::pad_config::LedColours>) -> String {
+fn colours(c: Option<padii_proto::padii_config::LedColours>) -> String {
     c.map_or_else(|| "from-profile".to_string(), leds::show_colours)
 }
 
@@ -260,7 +260,7 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
         // Round 18: the effect and the colours are two settings. Not set
         // (`default`, or `from-profile`): each profile's own.
         "led_effect" => {
-            let old_colours = |o: pad_proto::pad_config::OldLedSetting| {
+            let old_colours = |o: padii_proto::padii_config::OldLedSetting| {
                 o.split(SectionId::Global, "leds").ok().flatten().map(|(_, c)| c)
             };
             leds::edit_effect(&mut rec.leds, &mut rec.led_colours, old_colours);
@@ -276,8 +276,9 @@ pub fn set(rec: &mut GlobalRecord, assignment: &str) -> Result<(), String> {
             };
         }
         "effect_fallback" => {
-            let old_colours =
-                |o: pad_proto::pad_config::OldLedRef| o.split(SectionId::Global, "led_fallback").ok().map(|(_, c)| c);
+            let old_colours = |o: padii_proto::padii_config::OldLedRef| {
+                o.split(SectionId::Global, "led_fallback").ok().map(|(_, c)| c)
+            };
             leds::edit_effect(&mut rec.led_fallback, &mut rec.colours_fallback, old_colours);
             rec.effect_fallback = if clear { None } else { Some(leds::effect_speed(value).map_err(bad)?) };
         }
@@ -498,7 +499,7 @@ pub fn check_edits(edits: &[String]) -> Result<(), String> {
 }
 
 /// `set global`: read the record, apply `edits` (`field=value`), validate
-/// with pad-config, write it in one transaction, save (per `opts`), read
+/// with padii-config, write it in one transaction, save (per `opts`), read
 /// it back. Nothing is sent when an edit or the validation fails. With
 /// no change to write, the save still runs (so a change made earlier
 /// with `--no-save` is saved).

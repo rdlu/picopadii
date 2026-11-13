@@ -15,7 +15,7 @@
 //!   slot's profile too (unless the same transaction writes them), and
 //!   the restart hand-off does not carry them (as the game slot's
 //!   images).
-//! - **The check** (pass 1 of `Apply`): the bytes decode as pad-config's
+//! - **The check** (pass 1 of `Apply`): the bytes decode as padii-config's
 //!   `MacrosRecord` and pass its `check`. An empty section, or one with
 //!   no macro, removes the macros.
 //! - The pad keeps the canonical encoding of the decoded record, and the
@@ -31,7 +31,7 @@
 
 use super::*;
 use crate::channel::images::hash_of;
-use pad_config::{
+use padii_config::{
     MAX_MACROS_LEN, MacroError, MacroErrorKind, MacrosRecord, StepError, decode_macros_into, decode_variant_into,
     encode_macros,
 };
@@ -76,13 +76,13 @@ fn macro_error(slot: Option<u8>, e: &MacroError) -> Error {
 /// (2026-11-11).
 pub(super) fn macro_error_at(at: core::fmt::Arguments<'_>, e: &MacroError) -> Error {
     use core::fmt::Write as _;
-    let mut path = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
+    let mut path = heapless::String::<{ padii_proto::error::PATH_LEN }>::new();
     let _ = path.write_fmt(at);
     let _ = write!(path, "[{}]", e.index);
     if let Some(s) = e.step {
         let _ = write!(path, ".steps[{s}]");
     }
-    let mut text = heapless::String::<{ pad_proto::error::TEXT_LEN }>::new();
+    let mut text = heapless::String::<{ padii_proto::error::TEXT_LEN }>::new();
     let _ = write!(text, "{e}");
     let code = match e.kind {
         MacroErrorKind::NoSteps => Code::Invalid,

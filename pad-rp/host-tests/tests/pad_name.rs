@@ -25,7 +25,7 @@ fn a_rename_shows_in_hello_at_once() {
     let mut flash = MockFlash::new();
     let mut pad = Pad::boot(&mut flash);
     // The test pad's uid is 01 02 … 08: CRC-16/CCITT-FALSE 0x4792
-    // (pad-config's tests/pad_name.rs).
+    // (padii-config's tests/pad_name.rs).
     assert_eq!(MODEL.name, "Haute42 S16");
     assert_eq!(hello_name(&mut pad).as_deref(), Some("Haute42 S16 4792"));
     let t = pad.hello();

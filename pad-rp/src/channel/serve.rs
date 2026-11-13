@@ -214,7 +214,7 @@ impl Service {
     /// screen's images, configuration §7.2.1) go. The caller then resets the
     /// chip with no hand-off ([`After::Reboot`]): the game slot and the
     /// RAM config go too, and the pad boots with the factory config.
-    pub async fn factory_reset<S: Storage>(&mut self, storage: &mut S) -> Result<(), pad_store::Error> {
+    pub async fn factory_reset<S: Storage>(&mut self, storage: &mut S) -> Result<(), padii_store::Error> {
         self.tokens.reset = None;
         storage.format().await
     }

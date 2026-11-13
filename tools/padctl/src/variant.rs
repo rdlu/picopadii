@@ -1,12 +1,12 @@
 //! `variant list|get|put|delete|select|make` (2026-11-11): the variants
-//! as files. The file holds pad-config's `VariantRecord` as CBOR. The pad
+//! as files. The file holds padii-config's `VariantRecord` as CBOR. The pad
 //! checks a write at `Apply` and writes it to its flash at once: no
 //! `padctl save`, and `padctl revert` does not undo it.
 
-use pad_proto::pad_config::{
+use padii_proto::padii_config::{
     MacrosRecord, VariantRecord, WireText, decode_macros_into, decode_variant_into, encode_section, encode_variant,
 };
-use pad_proto::{StatusReply, VariantList, VariantUse};
+use padii_proto::{StatusReply, VariantList, VariantUse};
 
 /// A variant ID, 0-255.
 pub fn id(v: &str) -> Result<u8, String> {
@@ -61,7 +61,7 @@ pub fn lines(bytes: &[u8]) -> Result<Vec<String>, String> {
 /// `variant make FILE NAME [short=S] [macros=FILE]`: a variant's bytes
 /// from a name, a short name and the CBOR of a macros section (`padctl
 /// macros get SLOT FILE` writes one). With no macros, the variant has
-/// none. pad-config's checks apply, as on the pad.
+/// none. padii-config's checks apply, as on the pad.
 pub fn make(name: &str, short: Option<&str>, macros: Option<&[u8]>) -> Result<Vec<u8>, String> {
     let mut rec = VariantRecord::new();
     rec.name = WireText::new(name).ok_or_else(|| format!("{name:?}: a name is at most 80 bytes"))?;
@@ -100,10 +100,10 @@ mod tests {
     use super::*;
 
     /// A made variant reads back with its name, its short name and its
-    /// macros (the golden fireball macros of pad-proto's fixtures).
+    /// macros (the golden fireball macros of padii-proto's fixtures).
     #[test]
     fn a_made_variant_reads_back() {
-        let fireball = include_bytes!("../../../crates/pad-proto/tests/fixtures/macros-fireball.cbor");
+        let fireball = include_bytes!("../../../crates/padii-proto/tests/fixtures/macros-fireball.cbor");
         let bytes = make("Ultimate Scorpion", Some("Scorp"), Some(fireball)).unwrap();
         let mut rec = VariantRecord::new();
         decode_variant_into(&bytes, &mut rec).unwrap();
@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(lines(&plain).unwrap()[0], "name \"Jax\", short \"Jax\"");
     }
 
-    /// pad-config's checks: a name of more than 20 characters, a short
+    /// padii-config's checks: a name of more than 20 characters, a short
     /// name of more than 6 bytes, an option with no `=`.
     #[test]
     fn a_bad_variant_is_refused() {

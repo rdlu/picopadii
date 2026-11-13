@@ -2,12 +2,12 @@
 //! boot keys and the BOOTSEL keys match the firmware's tables; the files
 //! in `docs/guide/images/layout/` are the tool's output now.
 
-use pad_boards::KEY_NAMES;
 use pad_layout::figures::{self, guide, short_id};
 use pad_layout::svg::render;
 use pad_rp_host_tests::board::{BOARD, MODEL, keys};
 use pad_rp_host_tests::config::input_mode_of;
 use pad_rp_host_tests::profile::BOOT_KEYS;
+use padii_boards::KEY_NAMES;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

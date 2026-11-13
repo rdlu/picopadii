@@ -6,16 +6,10 @@
 //! steps (`host_trace.rs`).
 //!
 //! The descriptors are a capture: a real Switch Pro Controller (tmk's
-//! dump, pad-identity's `switch-pro-tmk.bin`), and the Pro 3 receiver's
+//! dump, padii-identity's `switch-pro-tmk.bin`), and the Pro 3 receiver's
 //! device descriptor in its idle identity (the usbmon capture of the Linux
 //! bind, `docs/m6-rounds.md`, 2026-11-07).
 
-use pad_config::Added;
-use pad_identity::switch_pro::decode::DeviceInfo;
-use pad_identity::switch_pro::host::Learned;
-use pad_proto::HostAdoptFailure;
-use pad_proto::host::{HostFailure, HostSpeed};
-use pad_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStepKind, MAX_TRACE_STEPS};
 use pad_rp_host_tests::carry::{
     Adopt, CHECK_MS, CONFIG_ROOM, Carry, DATA_MS, LEN, SwitchCarry, Watch, Watched, attach_check, decide, read, write,
 };
@@ -26,6 +20,12 @@ use pad_rp_host_tests::relay::{
     CARRY_MAX_MS, CarryState, RESTART_MAX_MS, RESTART_QUIET_MS, RestartStep, carries, carry_step, restart_after_change,
     restart_for, restart_step,
 };
+use padii_config::Added;
+use padii_identity::switch_pro::decode::DeviceInfo;
+use padii_identity::switch_pro::host::Learned;
+use padii_proto::HostAdoptFailure;
+use padii_proto::host::{HostFailure, HostSpeed};
+use padii_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStepKind, MAX_TRACE_STEPS};
 
 // --- the order of the restart ------------------------------------------------
 
@@ -240,9 +240,9 @@ fn the_relays_restart_is_the_quiet_wait_then_the_same_step() {
 
 // --- the record ----------------------------------------------------------------
 
-/// pad-identity's fixtures: captures.
+/// padii-identity's fixtures: captures.
 fn fixture(name: &str) -> Vec<u8> {
-    let path = format!("{}/../../crates/pad-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../crates/padii-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 

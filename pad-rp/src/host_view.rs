@@ -26,9 +26,9 @@
 use crate::relay::HostState;
 use core::fmt::Write as _;
 use heapless::String;
-use pad_config::Added;
-use pad_identity::switch_pro::button;
-use pad_screen::{HostKind, HostMark, Live, PadButton, PadShape};
+use padii_config::Added;
+use padii_identity::switch_pro::button;
+use padii_screen::{HostKind, HostMark, Live, PadButton, PadShape};
 
 /// The product string's bytes in the view (the Switch host reads at most
 /// 32).
@@ -179,7 +179,7 @@ mod gyro {
     }
 }
 
-/// The live view of a full report: the buttons as pad-screen's
+/// The live view of a full report: the buttons as padii-screen's
 /// [`PadButton`] bits, the calibrated sticks (-32767 to 32767) as -128
 /// to 127, and the gyro bar's level.
 #[cfg_attr(not(feature = "host-port"), allow(dead_code, reason = "the host task writes the view"))]
@@ -242,7 +242,7 @@ pub enum HostBanner {
 impl HostBanner {
     /// The title and the value; `product` for [`HostBanner::Linked`]
     /// ("Controller" when it is empty). The screen cuts a long title to
-    /// fit (`pad_screen::banner_title`).
+    /// fit (`padii_screen::banner_title`).
     pub fn text(self, product: &str) -> (&str, &'static str) {
         match self {
             HostBanner::Linked if product.is_empty() => (CONTROLLER, "linked"),
@@ -304,7 +304,7 @@ impl Banners {
     }
 }
 
-/// The values of the global `added` in the Mode page's order (pad-screen's
+/// The values of the global `added` in the Mode page's order (padii-screen's
 /// `menu::controller::MODE_VALUES`).
 pub const MODES: [Added; 3] = [Added::Off, Added::Merge, Added::Relay];
 
@@ -331,9 +331,9 @@ pub const fn state_text(s: HostState) -> &'static str {
 }
 
 /// The texts of a device that does not answer yet (2026-11-12): the
-/// Device page and the relay screen show them. pad-screen's tests check
+/// Device page and the relay screen show them. padii-screen's tests check
 /// that they fit every theme.
-pub use pad_screen::host::{PRESS_A_BUTTON, WAIT_FOR_LINK};
+pub use padii_screen::host::{PRESS_A_BUTTON, WAIT_FOR_LINK};
 
 /// The relay screen's line under the live view in place of the product
 /// (2026-11-12): the state of a device that does not answer yet. `None`:

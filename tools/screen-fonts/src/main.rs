@@ -1,6 +1,6 @@
-//! Writes pad-screen's font tables (`crates/pad-screen/src/fonts/<font>.rs`)
+//! Writes padii-screen's font tables (`crates/padii-screen/src/fonts/<font>.rs`)
 //! from the BDF files of the shipping themes, and copies each font's
-//! licence text to `crates/pad-screen/fonts-licences/`.
+//! licence text to `crates/padii-screen/fonts-licences/`.
 //!
 //! `mise run screen-fonts` (after `mise run screen-preview:fonts`, which
 //! downloads the fonts and makes the BDF files). Only the fonts of the
@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use pad_screen::bdf::BdfFont;
+use padii_screen::bdf::BdfFont;
 
 struct Spec {
     /// In `tools/screen-preview/fonts/bdf/`.
@@ -35,7 +35,7 @@ struct Spec {
     /// The licence in words, for the header.
     licence: &'static str,
     /// The SPDX licence ID (`Font::licence`). A `LicenseRef-` ID when no
-    /// SPDX ID fits; each such ID is also in pad-screen's `license` field.
+    /// SPDX ID fits; each such ID is also in padii-screen's `license` field.
     spdx: &'static str,
     /// The licence text in `fonts-licences/` (`Font::licence_file`):
     /// copied from `tools/screen-preview/fonts/<licence_from>`, or kept
@@ -71,7 +71,7 @@ const SPECS: [Spec; 14] = [
         format: "the TTF (rendered at 16 px by tools/screen-preview/ttf2bdf.py)",
         licence: "Creative Commons Attribution (the gallery page; no version given)",
         // No SPDX ID fits: the gallery page names "Creative Commons Attribution" with no version
-        // (fonts-licences/ChiKareGo2-NOTICE.txt). The ID is the one in pad-screen's Cargo.toml.
+        // (fonts-licences/ChiKareGo2-NOTICE.txt). The ID is the one in padii-screen's Cargo.toml.
         spdx: "LicenseRef-CC-BY-ChiKareGo2",
         licence_file: "ChiKareGo2-NOTICE.txt",
         licence_from: None,
@@ -353,7 +353,7 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
     let arrows = spec.arrows && font.has_arrows();
     let p = font.pack_sharing(arrows, spec.share)?;
     let table = BdfFont::table_chars(arrows);
-    let glyph_bytes = p.glyphs.len() * size_of::<pad_screen::font::Glyph>();
+    let glyph_bytes = p.glyphs.len() * size_of::<padii_screen::font::Glyph>();
 
     let mut s = String::new();
     doc(&mut s, &format!("{}: {}.", spec.name, spec.used));
@@ -381,7 +381,7 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
     doc(
         &mut s,
         &format!(
-            "Licence: {} (SPDX ID: {}); the text is in crates/pad-screen/fonts-licences/{}.",
+            "Licence: {} (SPDX ID: {}); the text is in crates/padii-screen/fonts-licences/{}.",
             spec.licence, spec.spdx, spec.licence_file
         ),
     );
@@ -456,7 +456,7 @@ fn generate(spec: &Spec, fonts: &Path, out_dir: &Path) -> Result<(usize, usize),
 fn run() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("no repository root")?;
     let fonts = root.join("tools/screen-preview/fonts");
-    let crate_dir = root.join("crates/pad-screen");
+    let crate_dir = root.join("crates/padii-screen");
     if !fonts.join("bdf").is_dir() {
         return Err("no BDF fonts; run `mise run screen-preview:fonts` first".into());
     }

@@ -156,7 +156,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pad-boards"
+name = "padii-boards"
 version = "2026.44.0"
 dependencies = [
  "serde",
@@ -164,27 +164,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "pad-config"
+name = "padii-config"
 version = "2026.44.0"
 dependencies = [
  "heapless",
  "minicbor",
- "pad-boards",
- "pad-core",
+ "padii-boards",
+ "padii-core",
 ]
 
 [[package]]
-name = "pad-core"
+name = "padii-core"
 version = "2026.44.0"
 
 [[package]]
-name = "pad-proto"
+name = "padii-proto"
 version = "2026.44.0"
 dependencies = [
  "heapless",
  "minicbor",
- "pad-boards",
- "pad-config",
+ "padii-boards",
+ "padii-config",
 ]
 
 [[package]]
@@ -353,7 +353,7 @@ name = "xsm3-check"
 version = "0.0.0"
 dependencies = [
  "des",
- "pad-proto",
+ "padii-proto",
  "sha1",
  "xsm3",
 ]

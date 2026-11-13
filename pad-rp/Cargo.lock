@@ -1166,55 +1166,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "pad-boards"
-version = "2026.44.0"
-dependencies = [
- "serde",
- "toml",
-]
-
-[[package]]
-name = "pad-config"
-version = "2026.44.0"
-dependencies = [
- "heapless 0.9.3",
- "minicbor",
- "pad-boards",
- "pad-core",
-]
-
-[[package]]
-name = "pad-core"
-version = "2026.44.0"
-
-[[package]]
-name = "pad-identity"
-version = "2026.44.0"
-dependencies = [
- "aes",
- "pad-core",
-]
-
-[[package]]
-name = "pad-lights"
-version = "2026.44.0"
-dependencies = [
- "pad-boards",
- "pad-config",
- "pad-core",
-]
-
-[[package]]
-name = "pad-proto"
-version = "2026.44.0"
-dependencies = [
- "heapless 0.9.3",
- "minicbor",
- "pad-boards",
- "pad-config",
-]
-
-[[package]]
 name = "pad-rp"
 version = "2026.44.0"
 dependencies = [
@@ -1233,14 +1184,14 @@ dependencies = [
  "embedded-storage-async",
  "heapless 0.9.3",
  "minicbor",
- "pad-boards",
- "pad-config",
- "pad-core",
- "pad-identity",
- "pad-lights",
- "pad-proto",
- "pad-screen",
- "pad-store",
+ "padii-boards",
+ "padii-config",
+ "padii-core",
+ "padii-identity",
+ "padii-lights",
+ "padii-proto",
+ "padii-screen",
+ "padii-store",
  "panic-probe",
  "portable-atomic",
  "rp-pio-usb-host",
@@ -1251,16 +1202,65 @@ dependencies = [
 ]
 
 [[package]]
-name = "pad-screen"
+name = "padii-boards"
 version = "2026.44.0"
 dependencies = [
- "embedded-graphics",
- "pad-boards",
- "pad-core",
+ "serde",
+ "toml",
 ]
 
 [[package]]
-name = "pad-store"
+name = "padii-config"
+version = "2026.44.0"
+dependencies = [
+ "heapless 0.9.3",
+ "minicbor",
+ "padii-boards",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-core"
+version = "2026.44.0"
+
+[[package]]
+name = "padii-identity"
+version = "2026.44.0"
+dependencies = [
+ "aes",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-lights"
+version = "2026.44.0"
+dependencies = [
+ "padii-boards",
+ "padii-config",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-proto"
+version = "2026.44.0"
+dependencies = [
+ "heapless 0.9.3",
+ "minicbor",
+ "padii-boards",
+ "padii-config",
+]
+
+[[package]]
+name = "padii-screen"
+version = "2026.44.0"
+dependencies = [
+ "embedded-graphics",
+ "padii-boards",
+ "padii-core",
+]
+
+[[package]]
+name = "padii-store"
 version = "2026.44.0"
 dependencies = [
  "defmt",

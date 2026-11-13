@@ -1,20 +1,20 @@
 //! The mockup content of §6.8.1, and the comparison sheets, drawn by
-//! pad-screen as the firmware draws them.
+//! padii-screen as the firmware draws them.
 
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_4X6};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use pad_boards::haute42_cosmox::{BOARD, S16};
-use pad_boards::{Model, Platform};
-use pad_config::InputMode;
-use pad_core::{Buttons, Dpad, DpadMode, SocdMode};
-use pad_screen::icons::{
+use padii_boards::haute42_cosmox::{BOARD, S16};
+use padii_boards::{Model, Platform};
+use padii_config::InputMode;
+use padii_core::{Buttons, Dpad, DpadMode, SocdMode};
+use padii_screen::icons::{
     BOLT, BOLT_BAR, BarIcon, CHIP, CHIP_BAR, DISPLAY, DISPLAY_BAR, DPAD, DPAD_BAR, MOON, MOON_BAR, PAD, PAD_BAR,
     PROFILES, PROFILES_BAR, QUICK, QUICK_BAR, RUMBLE_BAR, SAVE, SOCD, SOCD_BAR, SUN, SUN_BAR, USER, USER_BAR,
 };
-use pad_screen::keys::{KeyState, Pill, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11, pill::pill_length};
-use pad_screen::{
+use padii_screen::keys::{KeyState, Pill, SHAPE_5, SHAPE_7, SHAPE_9, SHAPE_11, pill::pill_length};
+use padii_screen::{
     Canvas, HEIGHT, HeldMark, History, Item, Led, Level, MAX_KEYS, MacroInputs, MainScreen, Names, Part, Presses, Row,
     Theme, Title, ValueRow, View, WIDTH, WhichKey,
 };
@@ -323,14 +323,14 @@ pub fn draw_variant_layer<D: Canvas>(target: &mut D, model: &'static Model, them
     let probe = labels(model, &VARIANT_KEYS.map(|k| (k, "x")), &[], &[]).0;
     let probe_keys =
         probe.iter().enumerate().filter(|(i, t)| !t.is_empty() && !l[*i].is_empty()).fold(0, |m, (i, _)| m | 1 << i);
-    let wk = pad_screen::variant_layer(model, &theme, &l, probe_keys, Some(&USER_BAR), "Variants")
-        .expect("the layer fits (pad-screen's tests)");
+    let wk = padii_screen::variant_layer(model, &theme, &l, probe_keys, Some(&USER_BAR), "Variants")
+        .expect("the layer fits (padii-screen's tests)");
     wk.draw(target, &theme, Some(&USER_BAR), "Variants", false, &l, mask, 0)
 }
 
 /// The Variant page: a cast of 24, the cursor on the active one.
 pub fn draw_variant_page<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
-    let row = |name, favourite, active| pad_screen::VariantRow { name, favourite, active };
+    let row = |name, favourite, active| padii_screen::VariantRow { name, favourite, active };
     let rows = [
         row("Liu Kang", true, false),
         row("Sub-Zero", true, true),
@@ -339,7 +339,7 @@ pub fn draw_variant_page<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), 
         row("Jax", false, false),
     ];
     let title = Title::new(Some(&USER_BAR), "Variants", false);
-    let fits = pad_screen::draw_variant_page(target, &theme, title, &rows, 24, 4, 3)?;
+    let fits = padii_screen::draw_variant_page(target, &theme, title, &rows, 24, 4, 3)?;
     assert!(fits, "{}: the Variant page does not fit", theme.id);
     Ok(())
 }
@@ -388,7 +388,7 @@ pub fn draw_which_key<D: Canvas>(
         "Variants" => &USER_BAR,
         _ => &QUICK_BAR,
     };
-    let wk = WhichKey::new(model, &theme, &l, Some(lead), title).expect("the page fits (pad-screen's tests)");
+    let wk = WhichKey::new(model, &theme, &l, Some(lead), title).expect("the page fits (padii-screen's tests)");
     wk.draw(target, &theme, Some(lead), title, true, &l, mask, dim)?;
     if let Some(n) = note {
         assert!(wk.draw_note(target, n)?, "{}: the note does not fit", theme.id);
@@ -400,7 +400,7 @@ pub fn draw_which_key<D: Canvas>(
 /// layer stays open under it in the firmware).
 pub fn draw_banner<D: Canvas>(target: &mut D, screen: &MainScreen, history: &History) -> Result<(), D::Error> {
     screen.draw(target, &view(screen, history))?;
-    pad_screen::draw_banner(target, &screen.theme, "SOCD", "last wins")?;
+    padii_screen::draw_banner(target, &screen.theme, "SOCD", "last wins")?;
     Ok(())
 }
 
@@ -408,14 +408,14 @@ pub fn draw_banner<D: Canvas>(target: &mut D, screen: &MainScreen, history: &His
 /// before the value (owner, 2026-10-29).
 pub fn draw_banner_dim<D: Canvas>(target: &mut D, screen: &MainScreen, history: &History) -> Result<(), D::Error> {
     screen.draw(target, &view(screen, history))?;
-    let warn = Some(&pad_screen::icons::WARN_BAR);
-    pad_screen::draw_banner_marked(target, &screen.theme, "LED brightness", "15%", warn)?;
+    let warn = Some(&padii_screen::icons::WARN_BAR);
+    padii_screen::draw_banner_marked(target, &screen.theme, "LED brightness", "15%", warn)?;
     Ok(())
 }
 
 /// The prompt of a profile switch with unsaved changes.
 pub fn draw_prompt<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
-    pad_screen::draw_text_page(target, &theme, &["Unsaved changes", "A2: save", "P3 again: discard"])?;
+    padii_screen::draw_text_page(target, &theme, &["Unsaved changes", "A2: save", "P3 again: discard"])?;
     Ok(())
 }
 
@@ -431,7 +431,7 @@ pub fn draw_menu<D: Canvas>(
     layers: bool,
 ) -> Result<(), D::Error> {
     let items = menu_items(theme, layers, false);
-    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
+    let fits = padii_screen::draw_menu_list(target, &theme, "Menu", unsaved, &items, cursor, top)?;
     assert!(fits, "{}: the menu list does not fit", theme.id);
     Ok(())
 }
@@ -440,7 +440,7 @@ pub fn draw_menu<D: Canvas>(
 /// entry after Rumble, the cursor on it.
 pub fn draw_menu_controller<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let items = menu_items(theme, false, true);
-    let fits = pad_screen::draw_menu_list(target, &theme, "Menu", false, &items, 7, 4)?;
+    let fits = padii_screen::draw_menu_list(target, &theme, "Menu", false, &items, 7, 4)?;
     assert!(fits, "{}: the menu list does not fit", theme.id);
     Ok(())
 }
@@ -463,24 +463,24 @@ fn menu_items(theme: Theme, layers: bool, controller: bool) -> Vec<Item<'static>
         Item { icon: &DPAD, label: "D-pad", value: "D-pad" },
         Item { icon: &BOLT, label: "Turbo", value: "10/s" },
         Item { icon: &SUN, label: "LEDs", value: "60%" },
-        Item { icon: &pad_screen::icons::RUMBLE, label: "Rumble", value: "Blink off" },
+        Item { icon: &padii_screen::icons::RUMBLE, label: "Rumble", value: "Blink off" },
     ]);
     if controller {
-        items.push(Item { icon: &pad_screen::icons::PAD_LINK, label: "Controller", value: "Relay" });
+        items.push(Item { icon: &padii_screen::icons::PAD_LINK, label: "Controller", value: "Relay" });
     }
     items.extend([
         Item { icon: &MOON, label: "Zen", value: "Normal" },
         Item { icon: &DISPLAY, label: "Theme", value: theme.short },
         Item { icon: &PAD, label: "Default mode", value: "Xbox" },
         Item { icon: &SAVE, label: "Save", value: "" },
-        Item { icon: &pad_screen::icons::WRENCH, label: "Maintenance", value: "" },
+        Item { icon: &padii_screen::icons::WRENCH, label: "Maintenance", value: "" },
     ]);
     items
 }
 
 /// The Theme page (round 11): the page in `theme` (the chosen theme with
 /// the chosen bar and sidebar style), the row `selected` framed, the
-/// Bar and Sidebar values by index (`pad_screen::menu::BAR_VALUES`).
+/// Bar and Sidebar values by index (`padii_screen::menu::BAR_VALUES`).
 pub fn draw_menu_theme<D: Canvas>(
     target: &mut D,
     theme: Theme,
@@ -490,7 +490,7 @@ pub fn draw_menu_theme<D: Canvas>(
 ) -> Result<(), D::Error> {
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let fits =
-        pad_screen::draw_theme_page(target, &theme, title(&DISPLAY_BAR, "Theme"), selected, bar, sidebar, &keep)?;
+        padii_screen::draw_theme_page(target, &theme, title(&DISPLAY_BAR, "Theme"), selected, bar, sidebar, &keep)?;
     assert!(fits, "{}: the Theme page does not fit", theme.id);
     Ok(())
 }
@@ -506,7 +506,7 @@ pub fn draw_menu_mode<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::
         checked: m == InputMode::Hid,
     });
     let note = [Part::Text("applies at next plug-in")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 5, 1, &note)?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Default mode"), &rows, 5, 1, &note)?;
     assert!(fits, "{}: the mode list does not fit", theme.id);
     Ok(())
 }
@@ -518,11 +518,11 @@ pub fn draw_menu_leds<D: Canvas>(target: &mut D, theme: Theme, selected: usize, 
     let effects = ["From profile", "Pressed", "Static", "Rainbow", "Chase", "Ripple"];
     let colours = ["From profile", "Default", "Four Colours", "Clear Purple", "Lavender"];
     let rows = [
-        pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Ripple", choices: &effects },
-        pad_screen::ValueRow { label: pad_screen::menu::COLOURS, value: "Lavender", choices: &colours },
+        padii_screen::ValueRow { label: padii_screen::menu::EFFECT, value: "Ripple", choices: &effects },
+        padii_screen::ValueRow { label: padii_screen::menu::COLOURS, value: "Lavender", choices: &colours },
     ];
     let level = if dim { Level::brightness("15%", 2, true) } else { Level::brightness("60%", 6, false) };
-    let fits = pad_screen::draw_level_page(target, &theme, title(&SUN_BAR, "LEDs"), selected, &rows, &level, &keep)?;
+    let fits = padii_screen::draw_level_page(target, &theme, title(&SUN_BAR, "LEDs"), selected, &rows, &level, &keep)?;
     assert!(fits, "{}: the LEDs page does not fit", theme.id);
     Ok(())
 }
@@ -562,13 +562,13 @@ pub fn draw_menu_rumble<D: Canvas>(
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let note = [Part::Text("Mode has no rumble")];
     let rows = [
-        pad_screen::ValueRow { label: pad_screen::menu::EFFECT, value: "Lightning", choices: &RUMBLE_EFFECTS },
-        pad_screen::ValueRow { label: pad_screen::menu::COLOUR, value: "Red", choices: &RUMBLE_COLOURS },
+        padii_screen::ValueRow { label: padii_screen::menu::EFFECT, value: "Lightning", choices: &RUMBLE_EFFECTS },
+        padii_screen::ValueRow { label: padii_screen::menu::COLOUR, value: "Red", choices: &RUMBLE_COLOURS },
     ];
     let footer: &[Part] = if xinput { &keep } else { &note };
     let level = Level::speed("50", 5);
     let fits =
-        pad_screen::draw_level_page(target, &theme, title(&RUMBLE_BAR, "Rumble"), selected, &rows, &level, footer)?;
+        padii_screen::draw_level_page(target, &theme, title(&RUMBLE_BAR, "Rumble"), selected, &rows, &level, footer)?;
     assert!(fits, "{}: the Rumble page does not fit", theme.id);
     Ok(())
 }
@@ -614,12 +614,12 @@ pub fn draw_menu_value_list<D: Canvas>(target: &mut D, theme: Theme, list: Value
         "Violet Six",
         "Pastels",
     ];
-    let themes = pad_screen::themes::THEMES;
+    let themes = padii_screen::themes::THEMES;
     let here = themes.iter().position(|t| t.id == theme.id).unwrap_or(0);
     // The theme list: the cursor one line on from the theme (the last
     // one: one line back), the window as pad-rp's menu keeps it.
     let next = if here + 1 < themes.len() { here + 1 } else { here.saturating_sub(1) };
-    let visible = pad_screen::menu::PREVIEW_VISIBLE;
+    let visible = padii_screen::menu::PREVIEW_VISIBLE;
     let open_top = here.saturating_sub(visible - 1).min(themes.len().saturating_sub(visible));
     let next_top = if next < open_top {
         next
@@ -639,10 +639,10 @@ pub fn draw_menu_value_list<D: Canvas>(target: &mut D, theme: Theme, list: Value
                 .enumerate()
                 .map(|(i, text)| Row { text, font: None, tag: "", checked: i == 3 })
                 .collect();
-            (&RUMBLE_BAR, pad_screen::menu::EFFECT, rows, 10, 6)
+            (&RUMBLE_BAR, padii_screen::menu::EFFECT, rows, 10, 6)
         }
-        ValueList::Effects => (&SUN_BAR, pad_screen::menu::EFFECT, plain(&effects, 1), 3, 0),
-        ValueList::Colours => (&SUN_BAR, pad_screen::menu::COLOURS, plain(&colours, 1), 7, 3),
+        ValueList::Effects => (&SUN_BAR, padii_screen::menu::EFFECT, plain(&effects, 1), 3, 0),
+        ValueList::Colours => (&SUN_BAR, padii_screen::menu::COLOURS, plain(&colours, 1), 7, 3),
         // Each name in its theme's bar font; the list around them in the
         // theme from before (owner, 2026-10-28).
         ValueList::Themes => {
@@ -654,7 +654,7 @@ pub fn draw_menu_value_list<D: Canvas>(target: &mut D, theme: Theme, list: Value
             (&DISPLAY_BAR, "Theme", rows, next, next_top)
         }
     };
-    let fits = pad_screen::draw_list_page(target, &theme, title(icon, text), &rows, cursor, top, &[])?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(icon, text), &rows, cursor, top, &[])?;
     assert!(fits, "{}: the {list:?} list does not fit", theme.id);
     Ok(())
 }
@@ -674,7 +674,7 @@ pub fn draw_menu_profiles<D: Canvas>(target: &mut D, theme: Theme) -> Result<(),
         .enumerate()
         .map(|(i, t)| Row { text: t, font: None, tag: if i < 3 { "" } else { "empty" }, checked: i == 0 })
         .collect();
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PROFILES_BAR, "Profiles"), &rows, 2, 0, &[])?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(&PROFILES_BAR, "Profiles"), &rows, 2, 0, &[])?;
     assert!(fits, "{}: the profiles page does not fit", theme.id);
     Ok(())
 }
@@ -684,7 +684,7 @@ pub fn draw_menu_socd<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::
     let names = ["Neutral", "Last wins", "Up priority", "First wins", "Off"];
     let rows: Vec<Row> =
         names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 1 }).collect();
-    let fits = pad_screen::draw_list_page(target, &theme, title(&SOCD_BAR, "SOCD"), &rows, 2, 0, &[])?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(&SOCD_BAR, "SOCD"), &rows, 2, 0, &[])?;
     assert!(fits, "{}: the SOCD page does not fit", theme.id);
     Ok(())
 }
@@ -694,7 +694,7 @@ pub fn draw_menu_dpad<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::
     let names = ["D-pad", "Left stick", "Right stick"];
     let rows: Vec<Row> =
         names.iter().enumerate().map(|(i, t)| Row { text: t, font: None, tag: "", checked: i == 0 }).collect();
-    let fits = pad_screen::draw_list_page(target, &theme, title(&DPAD_BAR, "D-pad"), &rows, 1, 0, &[])?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(&DPAD_BAR, "D-pad"), &rows, 1, 0, &[])?;
     assert!(fits, "{}: the D-pad page does not fit", theme.id);
     Ok(())
 }
@@ -710,7 +710,7 @@ pub fn draw_menu_input<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D:
         checked: false,
     });
     let note = [Part::Text("restarts the pad")];
-    let fits = pad_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 6, 2, &note)?;
+    let fits = padii_screen::draw_list_page(target, &theme, title(&PAD_BAR, "Input mode"), &rows, 6, 2, &note)?;
     assert!(fits, "{}: the input mode page does not fit", theme.id);
     Ok(())
 }
@@ -729,8 +729,8 @@ const ABOUT_MODES: [&str; InputMode::MENU_ORDER.len() + 1] = {
 
 /// The Stats page (owner, 2026-11-10; the About page's top before) with
 /// the values of a pad: a default name, Xbox, 1 h 2 min up.
-pub fn stats_page() -> pad_screen::AboutPage<'static> {
-    pad_screen::AboutPage::Stats(&pad_screen::Stats {
+pub fn stats_page() -> padii_screen::AboutPage<'static> {
+    padii_screen::AboutPage::Stats(&padii_screen::Stats {
         firmware: "picopadii",
         version: "2026.44.0",
         build: "ff88db4a1b2c+",
@@ -745,7 +745,7 @@ pub fn stats_page() -> pad_screen::AboutPage<'static> {
         variants: "1.2/120 KB",
         capture: "4.8/32 KB",
         images: "2.4/64 KB",
-        // pad-store's worst case of the schema (its budget test).
+        // padii-store's worst case of the schema (its budget test).
         storage: "31.2/56 KB",
         ram: "205/256 KB",
         stack0: "20.1/51 KB",
@@ -768,8 +768,11 @@ pub fn stats_page() -> pad_screen::AboutPage<'static> {
 
 /// The Credits page (owner, 2026-11-10; the About page's end before)
 /// with the firmware's libraries and thanks.
-pub fn credits_page() -> pad_screen::AboutPage<'static> {
-    pad_screen::AboutPage::Credits(&pad_screen::Credits { code: &crate::about::CODE, thanks: &crate::about::THANKS })
+pub fn credits_page() -> padii_screen::AboutPage<'static> {
+    padii_screen::AboutPage::Credits(&padii_screen::Credits {
+        code: &crate::about::CODE,
+        thanks: &crate::about::THANKS,
+    })
 }
 
 /// The Stats page from the row of heading `group` (0 Firmware, the top;
@@ -787,11 +790,11 @@ pub fn draw_menu_credits<D: Canvas>(target: &mut D, theme: Theme, group: usize) 
 fn draw_about<D: Canvas>(
     target: &mut D,
     theme: Theme,
-    page: &pad_screen::AboutPage,
+    page: &padii_screen::AboutPage,
     name: &'static str,
     group: usize,
 ) -> Result<(), D::Error> {
-    use pad_screen::menu::about::{about_layout, for_each_row};
+    use padii_screen::menu::about::{about_layout, for_each_row};
     let font = about_layout(&theme, page).font;
     let mut headings = Vec::new();
     let mut n = 0;
@@ -802,7 +805,7 @@ fn draw_about<D: Canvas>(
         n += 1;
     });
     let top = headings.get(group).copied().unwrap_or(usize::MAX);
-    let shown = pad_screen::draw_about_page(target, &theme, title(&pad_screen::icons::INFO_BAR, name), page, top)?;
+    let shown = padii_screen::draw_about_page(target, &theme, title(&padii_screen::icons::INFO_BAR, name), page, top)?;
     assert!(shown.fits, "{}: the {name} page does not fit", theme.id);
     Ok(())
 }
@@ -811,7 +814,7 @@ fn draw_about<D: Canvas>(
 /// message, or a hard fault.
 pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> Result<(), D::Error> {
     use core::fmt::Write as _;
-    use pad_core::crash::{Kind, Record};
+    use padii_core::crash::{Kind, Record};
     let r = if hard_fault {
         let mut r = Record::new(Kind::HardFault, 1, 0x1000_4D2C, 0x1000_4C91, 754_312);
         let _ = r.write_str("HardFault");
@@ -822,7 +825,7 @@ pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> 
             r.write_str("src/watch.rs:127: c1 stall beat b=91412 o=0b000703 l=00000002 c=00000105 e=00000004 s=29184");
         r
     };
-    let shown = pad_screen::draw_crash_page(target, &theme, &r)?;
+    let shown = padii_screen::draw_crash_page(target, &theme, &r)?;
     assert!(shown.fits, "{}: the crash page does not fit", theme.id);
     Ok(())
 }
@@ -832,13 +835,13 @@ pub fn draw_crash<D: Canvas>(target: &mut D, theme: Theme, hard_fault: bool) -> 
 /// pad-rp's `menu::MAINTENANCE`.
 pub fn draw_menu_maintenance<D: Canvas>(target: &mut D, theme: Theme, cursor: usize) -> Result<(), D::Error> {
     let items = [
-        Item { icon: &pad_screen::icons::INFO, label: "Stats", value: "" },
-        Item { icon: &pad_screen::icons::INFO, label: "Credits", value: "" },
+        Item { icon: &padii_screen::icons::INFO, label: "Stats", value: "" },
+        Item { icon: &padii_screen::icons::INFO, label: "Credits", value: "" },
         Item { icon: &CHIP, label: "BOOTSEL", value: "" },
-        Item { icon: &pad_screen::icons::WARN, label: "Factory reset", value: "" },
+        Item { icon: &padii_screen::icons::WARN, label: "Factory reset", value: "" },
     ];
-    let t = title(&pad_screen::icons::WRENCH_BAR, "Maintenance");
-    let fits = pad_screen::draw_titled_menu_list(target, &theme, t, &items, cursor, 0)?;
+    let t = title(&padii_screen::icons::WRENCH_BAR, "Maintenance");
+    let fits = padii_screen::draw_titled_menu_list(target, &theme, t, &items, cursor, 0)?;
     assert!(fits, "{}: the Maintenance submenu does not fit", theme.id);
     Ok(())
 }
@@ -847,7 +850,7 @@ pub fn draw_menu_maintenance<D: Canvas>(target: &mut D, theme: Theme, cursor: us
 pub fn draw_menu_bootsel<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let back = [Part::Text("Back to leave")];
     let fits =
-        pad_screen::draw_hold_page(target, &theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", Some(50), &back)?;
+        padii_screen::draw_hold_page(target, &theme, title(&CHIP_BAR, "BOOTSEL"), "Hold Start 2 s", Some(50), &back)?;
     assert!(fits, "{}: the BOOTSEL page does not fit", theme.id);
     Ok(())
 }
@@ -856,9 +859,9 @@ pub fn draw_menu_bootsel<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), 
 /// half the time. The footer as the firmware's (`pad-rp/src/screen.rs`).
 pub fn draw_menu_factory_reset<D: Canvas>(target: &mut D, theme: Theme) -> Result<(), D::Error> {
     let footer = [Part::Text("Hold Start 5 s "), Part::Dot, Part::Text(" Back")];
-    let t = title(&pad_screen::icons::WARN_BAR, "Factory reset");
-    let lines = &pad_screen::menu::RESET_LINES;
-    let fits = pad_screen::draw_warning_hold_page(target, &theme, t, lines, Some(50), &footer)?;
+    let t = title(&padii_screen::icons::WARN_BAR, "Factory reset");
+    let lines = &padii_screen::menu::RESET_LINES;
+    let fits = padii_screen::draw_warning_hold_page(target, &theme, t, lines, Some(50), &footer)?;
     assert!(fits, "{}: the factory reset page does not fit", theme.id);
     Ok(())
 }
@@ -874,10 +877,10 @@ pub fn draw_menu_turbo<D: Canvas>(target: &mut D, theme: Theme, selected: usize)
     let rates: Vec<&str> = rates.iter().map(String::as_str).collect();
     let holds: Vec<&str> = holds.iter().map(String::as_str).collect();
     let rows = [
-        ValueRow { label: pad_screen::menu::RATE, value: "10/s", choices: &rates },
-        ValueRow { label: pad_screen::menu::HOLD, value: "3.0 s", choices: &holds },
+        ValueRow { label: padii_screen::menu::RATE, value: "10/s", choices: &rates },
+        ValueRow { label: padii_screen::menu::HOLD, value: "3.0 s", choices: &holds },
     ];
-    let fits = pad_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), &rows, selected, &keep)?;
+    let fits = padii_screen::draw_value_page(target, &theme, title(&BOLT_BAR, "Turbo"), &rows, selected, &keep)?;
     assert!(fits, "{}: the Turbo page does not fit", theme.id);
     Ok(())
 }
@@ -885,13 +888,13 @@ pub fn draw_menu_turbo<D: Canvas>(target: &mut D, theme: Theme, selected: usize)
 /// The menu's Zen page (round 15): the state now Zen, the tap on,
 /// `selected` framed (0 the state, 1 the tap).
 pub fn draw_menu_zen<D: Canvas>(target: &mut D, theme: Theme, selected: usize) -> Result<(), D::Error> {
-    use pad_screen::menu::{NOW, TAP, TAP_VALUES, ZEN_VALUES};
+    use padii_screen::menu::{NOW, TAP, TAP_VALUES, ZEN_VALUES};
     let keep = [Part::Text("Start keep "), Part::Dot, Part::Text(" Back")];
     let rows = [
         ValueRow { label: NOW, value: "Zen", choices: &ZEN_VALUES },
         ValueRow { label: TAP, value: "On", choices: &TAP_VALUES },
     ];
-    let fits = pad_screen::draw_value_page(target, &theme, title(&MOON_BAR, "Zen"), &rows, selected, &keep)?;
+    let fits = padii_screen::draw_value_page(target, &theme, title(&MOON_BAR, "Zen"), &rows, selected, &keep)?;
     assert!(fits, "{}: the Zen page does not fit", theme.id);
     Ok(())
 }

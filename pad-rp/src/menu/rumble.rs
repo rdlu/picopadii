@@ -40,7 +40,7 @@ use crate::layer::{Layer, Outcome, Page};
 use crate::lights_input::RumblePreview;
 use core::fmt::Write as _;
 use heapless::{String, Vec};
-use pad_config::{BlinkBy, MAX_RUMBLE_SPEED, Profile, Rumble, RumbleColour, RumbleEffect, SolidColour};
+use padii_config::{BlinkBy, MAX_RUMBLE_SPEED, Profile, Rumble, RumbleColour, RumbleEffect, SolidColour};
 
 /// The rows of the Rumble entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

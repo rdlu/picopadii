@@ -6,14 +6,14 @@
 
 use std::path::Path;
 
-use pad_boards::haute42_cosmox::{BOARD, S16};
-use pad_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR};
-use pad_screen::menu::controller::{
+use padii_boards::haute42_cosmox::{BOARD, S16};
+use padii_screen::icons::{DPAD, INFO, PAD_LINK, PAD_LINK_BAR};
+use padii_screen::menu::controller::{
     BATTERY, BUTTONS, DEAD_ZONE, DEVICE, FIRMWARE, GYRO, MODE, OFF, ON, PRODUCT, RATE_LABEL, RUMBLE, STATE, STICKS,
     TEST,
 };
-use pad_screen::themes::{self, Theme};
-use pad_screen::{
+use padii_screen::themes::{self, Theme};
+use padii_screen::{
     HostKind, HostMark, InfoRow, Item, Live, MainScreen, PadButton, PadShape, Part, RelayView, Row, SidebarStyle,
     Title, draw_info_page, draw_test_page,
 };
@@ -56,14 +56,14 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
             ("mark-ready-icons", icons, mark(HostKind::Ready, Some(1)), "Pad, ready; icons".into()),
         ] {
             let s = MainScreen::new(&BOARD, &S16, t, XBOX);
-            let m = render(|f| s.draw(f, &pad_screen::View { host: m, ..screen::view(&s, &history) }).unwrap());
+            let m = render(|f| s.draw(f, &padii_screen::View { host: m, ..screen::view(&s, &history) }).unwrap());
             marks.push((label, save_pair(out, &format!("{id}-{name}"), &m)?));
         }
         let s = MainScreen::new(&BOARD, &S16, theme, XBOX);
         let m = render(|f| {
             s.draw(f, &screen::view(&s, &history)).unwrap();
-            let title = pad_screen::banner_title(&theme, LONG_NAME);
-            pad_screen::draw_banner_marked(f, &theme, title, "linked", Some(&PAD_LINK_BAR)).unwrap();
+            let title = padii_screen::banner_title(&theme, LONG_NAME);
+            padii_screen::draw_banner_marked(f, &theme, title, "linked", Some(&PAD_LINK_BAR)).unwrap();
         });
         marks.push(("a long product, linked: cut".into(), save_pair(out, &format!("{id}-banner-linked"), &m)?));
 
@@ -119,7 +119,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
         drawn.push((
             "menu-controller",
             render(|f| {
-                assert!(pad_screen::draw_titled_menu_list(f, &theme, title("Controller"), &items, 0, 0).unwrap())
+                assert!(padii_screen::draw_titled_menu_list(f, &theme, title("Controller"), &items, 0, 0).unwrap())
             }),
             "Controller: the submenu".into(),
         ));
@@ -127,7 +127,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
         drawn.push((
             "menu-controller-merge",
             render(|f| {
-                assert!(pad_screen::draw_titled_menu_list(f, &theme, title("Controller"), &items, 5, 1).unwrap())
+                assert!(padii_screen::draw_titled_menu_list(f, &theme, title("Controller"), &items, 5, 1).unwrap())
             }),
             "Controller: the merge's lines".into(),
         ));
@@ -135,7 +135,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
         let note = [Part::Text("Relay on or off restarts")];
         drawn.push((
             "menu-controller-mode",
-            render(|f| assert!(pad_screen::draw_list_page(f, &theme, title(MODE), &rows, 0, 0, &note).unwrap())),
+            render(|f| assert!(padii_screen::draw_list_page(f, &theme, title(MODE), &rows, 0, 0, &note).unwrap())),
             "Mode: Relay".into(),
         ));
         let info = [
@@ -172,7 +172,7 @@ pub fn tiles(out: &Path) -> Result<[(Tiles, &'static str); 3], String> {
                     note: None,
                 };
                 s.draw_relay(f, &view).unwrap();
-                pad_screen::draw_banner_marked(f, &theme, "Relay", "on", Some(&PAD_LINK_BAR)).unwrap();
+                padii_screen::draw_banner_marked(f, &theme, "Relay", "on", Some(&PAD_LINK_BAR)).unwrap();
             }),
             "Relay on, after the restart".into(),
         ));

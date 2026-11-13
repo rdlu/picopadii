@@ -1,6 +1,6 @@
 [package]
 name = "learn"
-description = "The learn wizard: a TUI that makes a model file from a real pad in learn mode (pad-learn)."
+description = "The learn wizard: a TUI that makes a model file from a real pad in learn mode (padii-learn)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-pad-learn.workspace = true
-pad-boards = { workspace = true, features = ["spec"] }
+padii-learn.workspace = true
+padii-boards = { workspace = true, features = ["spec"] }
 crossterm = "0.29"
 
 [lints]

@@ -33,11 +33,11 @@ use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::Timer;
 use embassy_usb::driver::Speed;
 use embassy_usb::driver::host::PipeError;
-use pad_proto::host::{
+use padii_proto::host::{
     HostControl, HostControlData, HostControlReply, HostControlResult, HostPortReply, HostSendReply, HostSendResult,
     MAX_HOST_CONTROL_IN,
 };
-use pad_proto::{HostSwitch, HostSwitchReply};
+use padii_proto::{HostSwitch, HostSwitchReply};
 use rp_pio_usb_host::Handshake;
 
 /// The send's hand-off (2026-11-07): the config service (through
@@ -51,12 +51,12 @@ static CONTROL: Mutex<Core1, RefCell<ControlBox>> = Mutex::new(RefCell::new(Cont
 static CONTROL_DONE: AtomicWaker = AtomicWaker::new();
 
 /// The trace for the channel, with the driver's facts of the boot.
-fn trace_reply() -> pad_proto::HostTrace {
+fn trace_reply() -> padii_proto::HostTrace {
     let line = rp_pio_usb_host::boot_line();
     let first = line.first.map(|l| match l {
-        None => pad_proto::HostLine::Empty,
-        Some(Speed::Low) => pad_proto::HostLine::Low,
-        Some(Speed::Full | Speed::High) => pad_proto::HostLine::Full,
+        None => padii_proto::HostLine::Empty,
+        Some(Speed::Low) => padii_proto::HostLine::Low,
+        Some(Speed::Full | Speed::High) => padii_proto::HostLine::Full,
     });
     TRACE.lock(|t| {
         let mut t = t.borrow_mut();
@@ -118,7 +118,7 @@ impl crate::channel::HostLink for Link {
         reply
     }
 
-    fn relay_delay(&self, reset: bool) -> pad_proto::RelayDelayReply {
+    fn relay_delay(&self, reset: bool) -> padii_proto::RelayDelayReply {
         crate::relay_delay::reply(reset, now_ms())
     }
 }

@@ -2,9 +2,9 @@
 //! the queue of reports between the two cores, and the rule that arms
 //! the proxy.
 
-use pad_config::Added;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::proxy_queue::{OFF_MIN_MS, PACKET_LEN, Packet, QUEUE_LEN, Queue, may_return, runs};
+use padii_config::Added;
 
 /// A detach on the host port (2026-11-12, finding T8): the queues drop
 /// what waits, so no report of the old device goes to the next session;

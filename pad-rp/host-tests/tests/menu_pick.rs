@@ -4,8 +4,6 @@
 //! a back key in the list changes nothing, a pick of the value now makes
 //! no edit, and only the picked row is kept.
 
-use pad_boards::KeyId;
-use pad_config::{BlinkBy, LedColours, Rumble, RumbleColour, SolidColour};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::{Config, Part};
 use pad_rp_host_tests::layer::*;
@@ -13,6 +11,8 @@ use pad_rp_host_tests::lights_input::{LedsPreview, RumblePreview};
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
+use padii_config::{BlinkBy, LedColours, Rumble, RumbleColour, SolidColour};
 
 const THEMES: [&str; 8] = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"];
 

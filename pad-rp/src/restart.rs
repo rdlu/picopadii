@@ -15,7 +15,7 @@ use crate::config::Config;
 use crate::handoff::{self, Handoff, LEN};
 use core::mem::MaybeUninit;
 use core::sync::atomic::{Ordering, compiler_fence};
-use pad_config::Profile;
+use padii_config::Profile;
 
 #[unsafe(link_section = ".handoff")]
 static mut RECORD: MaybeUninit<[u8; LEN]> = MaybeUninit::uninit();

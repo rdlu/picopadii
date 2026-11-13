@@ -1,0 +1,31 @@
+[package]
+name = "padii-boards"
+description = "Boards and models: the hardware data, checked at build time and turned into consts. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# `spec`: the file format and its checks (`build/spec.rs`, the code
+# that build.rs runs) as `padii_boards::spec`, for host tools that read or
+# write board and model files (the learn wizard). It needs std, serde and
+# toml; the firmware never turns it on.
+[features]
+spec = ["dep:serde", "dep:toml"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "1", optional = true }
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+# The tests run the build-time checks on broken files.
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[lints]
+workspace = true

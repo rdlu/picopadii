@@ -5,13 +5,13 @@
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
-use pad_proto::VariantUse;
 use pad_rp_host_tests::front::StatusFields;
+use padii_config::crc::crc32;
+use padii_proto::VariantUse;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -74,7 +74,7 @@ fn the_status_bytes_are_the_fixture() {
 }
 
 /// The game slot's image hashes (2026-11-06): the firmware's encoder
-/// gives pad-proto's fixture, with a part that is not set left out.
+/// gives padii-proto's fixture, with a part that is not set left out.
 #[test]
 fn the_status_bytes_with_game_images_are_the_fixture() {
     let mut front = Front::new();
@@ -103,7 +103,7 @@ fn the_status_bytes_with_game_images_are_the_fixture() {
     assert_eq!(&buf[8..n], &fixture("02-status-game-screen.rep.cbor")[..]);
 }
 
-/// The game slot's macros hash (2026-11-10): field 17, pad-proto's
+/// The game slot's macros hash (2026-11-10): field 17, padii-proto's
 /// fixture.
 #[test]
 fn the_status_bytes_with_game_macros_are_the_fixture() {
@@ -322,7 +322,7 @@ fn presets_gen_goes_up_when_a_preset_changes() {
     assert!(pad.status().presets_gen.unwrap() > gen1);
 }
 
-/// The storage's use (2026-11-10): field 18, pad-proto's fixture.
+/// The storage's use (2026-11-10): field 18, padii-proto's fixture.
 #[test]
 fn the_status_bytes_with_the_storage_use_are_the_fixture() {
     let mut front = Front::new();
@@ -351,7 +351,7 @@ fn the_status_bytes_with_the_storage_use_are_the_fixture() {
     assert_eq!(&buf[8..n], &fixture("02-status-storage.rep.cbor")[..]);
 }
 
-/// The variants (2026-11-11): fields 19 to 21, pad-proto's fixture.
+/// The variants (2026-11-11): fields 19 to 21, padii-proto's fixture.
 #[test]
 fn the_status_bytes_with_the_variants_are_the_fixture() {
     let mut front = Front::new();

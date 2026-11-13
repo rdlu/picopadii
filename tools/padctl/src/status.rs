@@ -2,9 +2,9 @@
 //! sections by slot. A pad built before 2026-10-28 sends no unsaved
 //! sections and no next mode: those lines say "not sent".
 
-use pad_client::mode_name;
-use pad_proto::StatusReply;
-use pad_proto::msg::status_flags;
+use padii_client::mode_name;
+use padii_proto::StatusReply;
+use padii_proto::msg::status_flags;
 
 /// The flags by name, in bit order; a bit this tool does not know as
 /// its number.
@@ -81,7 +81,7 @@ pub fn next(s: &StatusReply) -> String {
 
 /// The storage's use (field 18): `31.2 of 56.0 KB (56 %), a section of
 /// up to 1024 bytes fits; images in 3 of 16 slots`.
-pub fn storage(storage: Option<pad_proto::StorageUse>) -> String {
+pub fn storage(storage: Option<padii_proto::StorageUse>) -> String {
     let Some(u) = storage else {
         return "not sent (not known now, or a pad built before 2026-11-10)".into();
     };
@@ -140,7 +140,7 @@ mod storage_tests {
 
     #[test]
     fn the_storage_line() {
-        let u = pad_proto::StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 };
+        let u = padii_proto::StorageUse { used: 31_904, capacity: 57_316, largest: 1024, image_slots: 3 };
         assert_eq!(
             storage(Some(u)),
             "31.2 of 56.0 KB (55 %), a section of up to 1024 bytes fits; images in 3 of 16 slots"

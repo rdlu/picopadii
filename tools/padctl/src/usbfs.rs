@@ -11,8 +11,8 @@
 //! usbhid on the HID identities, bound and running; opening the node does
 //! not touch them either. `tools/crash.py` relies on the same rule.
 
-use pad_client::{Ep0, TransportError};
-use pad_proto::ep0::Setup;
+use padii_client::{Ep0, TransportError};
+use padii_proto::ep0::Setup;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -66,7 +66,7 @@ impl UsbDev {
     }
 }
 
-/// The usbfs error as pad-client's: `EPIPE` is a stall, `ETIMEDOUT` the
+/// The usbfs error as padii-client's: `EPIPE` is a stall, `ETIMEDOUT` the
 /// timeout, `ENODEV` a device that left the bus; anything else is
 /// [`TransportError::Other`].
 pub fn transport_error(e: io::Error) -> TransportError {

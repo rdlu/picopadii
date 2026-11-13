@@ -42,8 +42,8 @@ use super::{Dir, MenuPage, confirms, dir, goes_back, index_of, page, page_key, s
 use crate::config::Config;
 use crate::host_view::MODES;
 use crate::layer::{Layer, Outcome, Page};
-use pad_boards::KeyId;
-use pad_config::{AddedSettings, AddedSticks, MAX_ADDED_DEAD_ZONE};
+use padii_boards::KeyId;
+use padii_config::{AddedSettings, AddedSticks, MAX_ADDED_DEAD_ZONE};
 
 /// The lines of the Controller submenu, in order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,14 +115,14 @@ pub const MODE_NOTE: &str = "Relay on or off restarts";
 impl ControllerLine {
     pub const fn label(self) -> &'static str {
         match self {
-            ControllerLine::Mode => pad_screen::menu::controller::MODE,
-            ControllerLine::Device => pad_screen::menu::controller::DEVICE,
-            ControllerLine::Test => pad_screen::menu::controller::TEST,
-            ControllerLine::Buttons => pad_screen::menu::controller::BUTTONS,
-            ControllerLine::Sticks => pad_screen::menu::controller::STICKS,
-            ControllerLine::DeadZone => pad_screen::menu::controller::DEAD_ZONE,
-            ControllerLine::Gyro => pad_screen::menu::controller::GYRO,
-            ControllerLine::Rumble => pad_screen::menu::controller::RUMBLE,
+            ControllerLine::Mode => padii_screen::menu::controller::MODE,
+            ControllerLine::Device => padii_screen::menu::controller::DEVICE,
+            ControllerLine::Test => padii_screen::menu::controller::TEST,
+            ControllerLine::Buttons => padii_screen::menu::controller::BUTTONS,
+            ControllerLine::Sticks => padii_screen::menu::controller::STICKS,
+            ControllerLine::DeadZone => padii_screen::menu::controller::DEAD_ZONE,
+            ControllerLine::Gyro => padii_screen::menu::controller::GYRO,
+            ControllerLine::Rumble => padii_screen::menu::controller::RUMBLE,
         }
     }
 

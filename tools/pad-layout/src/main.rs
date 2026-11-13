@@ -6,9 +6,9 @@
 //! pad-layout draw MODEL [--title TEXT] [--note TEXT]... [--mark KEYS=TINT[:TEXT]]... [--out FILE]
 //! ```
 
-use pad_boards::Model;
 use pad_layout::figures::{self, short_id};
 use pad_layout::svg::{self, Mark, Tint};
+use padii_boards::Model;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -25,7 +25,7 @@ fn model(name: &str) -> Option<&'static Model> {
 }
 
 /// `KEYS=TINT[:TEXT]` as marks.
-fn parse_mark(arg: &str) -> Result<Vec<(pad_boards::KeyId, Mark)>, String> {
+fn parse_mark(arg: &str) -> Result<Vec<(padii_boards::KeyId, Mark)>, String> {
     let (keys, rest) = arg.split_once('=').ok_or_else(|| format!("--mark {arg}: no '='"))?;
     let (tint, text) = rest.split_once(':').unwrap_or((rest, ""));
     let tint = Tint::from_class(tint).ok_or_else(|| format!("--mark {arg}: unknown tint {tint}"))?;

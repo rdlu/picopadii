@@ -1,9 +1,9 @@
 //! The settings storage on the flash (configuration §7.2, design §9.4):
-//! `pad-store` over the last 64 KB of the flash.
+//! `padii-store` over the last 64 KB of the flash.
 //!
 //! The region is reserved in the memory layout (`memory-*.x`, the
 //! `STORAGE` region): the image ends below it, and the linker checks
-//! that. The check below ties the layout to `pad_store::region`, so the
+//! that. The check below ties the layout to `padii_store::region`, so the
 //! two cannot drift apart.
 //!
 //! The embassy-rp 0.10 flash (`Flash::new_blocking`): each erase and
@@ -43,7 +43,7 @@
 //! each one flash step, through the same slot and task.
 //!
 //! The variants area (2026-11-11, configuration §7.1.2) is a second
-//! `pad-store` map, 128 KB right below the capture log, with its own
+//! `padii-store` map, 128 KB right below the capture log, with its own
 //! header and a key for each variant ID. Its requests go through the
 //! same slot and task. Both maps use one flash driver: [`StepFlash`] is
 //! a handle to it (see [`Driver`]). The task opens the variants map at
@@ -68,7 +68,7 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, ReadNorFlash};
-use pad_store::{Key, MAX_VALUE, Store, VariantStore};
+use padii_store::{Key, MAX_VALUE, Store, VariantStore};
 // `fetch_max` and `fetch_add` on the M0+: portable-atomic, over the
 // critical section.
 use portable_atomic::AtomicU32;
@@ -80,7 +80,7 @@ pub const FLASH_SIZE: usize = 2 * 1024 * 1024;
 pub const FLASH_SIZE: usize = 4 * 1024 * 1024;
 
 /// The region, as offsets from the flash start.
-pub const REGION: Range<u32> = pad_store::region(FLASH_SIZE as u32);
+pub const REGION: Range<u32> = padii_store::region(FLASH_SIZE as u32);
 
 const XIP_BASE: u32 = 0x1000_0000;
 
@@ -89,10 +89,10 @@ include!(concat!(env!("OUT_DIR"), "/storage_region.rs"));
 
 const _: () = assert!(
     LINKER_STORAGE.0 == XIP_BASE + REGION.start && LINKER_STORAGE.1 == REGION.end - REGION.start,
-    "memory-*.x STORAGE is not pad_store::region of FLASH_SIZE"
+    "memory-*.x STORAGE is not padii_store::region of FLASH_SIZE"
 );
 #[cfg(not(feature = "rp235x"))]
-const _: () = assert!(REGION.start == pad_store::RP2040_REGION.start && REGION.end == pad_store::RP2040_REGION.end);
+const _: () = assert!(REGION.start == padii_store::RP2040_REGION.start && REGION.end == padii_store::RP2040_REGION.end);
 
 /// The `storage-test` record: a counter. Reserved in every build; not a
 /// schema key (those are `u8`), so the config never touches it.
@@ -101,13 +101,13 @@ pub const TEST_KEY: Key = 0xFFFE;
 const _: () = assert!(TEST_KEY > u8::MAX as Key);
 /// Every section fits one value of the storage (a profile is 1024 bytes
 /// since field 17, 2026-10-29).
-const _: () = assert!(pad_config::MAX_SECTION_LEN <= MAX_VALUE);
+const _: () = assert!(padii_config::MAX_SECTION_LEN <= MAX_VALUE);
 
 /// The variants area, as offsets from the flash start: 128 KB right
 /// below the capture log.
 pub const VARIANT_REGION: Range<u32> = {
     let end = capture::REGION.start;
-    end - pad_store::VARIANT_REGION_LEN..end
+    end - padii_store::VARIANT_REGION_LEN..end
 };
 
 // The VARIANTS region of the memory layout (build.rs reads it).
@@ -121,7 +121,7 @@ const _: () = assert!(
 #[cfg(not(feature = "rp235x"))]
 const _: () = assert!(VARIANT_REGION.start == 0x1B_8000);
 /// A variant is one value of the variants map.
-const _: () = assert!(pad_config::MAX_VARIANT_LEN <= MAX_VALUE);
+const _: () = assert!(padii_config::MAX_VARIANT_LEN <= MAX_VALUE);
 
 /// The flash program unit: one step programs at most this, inside one
 /// flash page.
@@ -194,7 +194,7 @@ impl ReadNorFlash for StepFlash {
         let r = with_driver(|d| d.blocking_read(offset, bytes));
         // A scan of the map is many small XIP reads: the open's pass over
         // the keys (before the input runs), or a load when the store does
-        // not know all its keys (`pad_store::Store::keys`). A yield after
+        // not know all its keys (`padii_store::Store::keys`). A yield after
         // each lets the input loop run between them, so such a load does
         // not delay a pass by the whole scan.
         embassy_futures::yield_now().await;
@@ -208,12 +208,12 @@ impl ReadNorFlash for StepFlash {
 
 impl NorFlash for StepFlash {
     const WRITE_SIZE: usize = 1;
-    const ERASE_SIZE: usize = pad_store::SECTOR as usize;
+    const ERASE_SIZE: usize = padii_store::SECTOR as usize;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
         let mut sector = from;
         while sector < to {
-            let end = sector + pad_store::SECTOR;
+            let end = sector + padii_store::SECTOR;
             Self::timed(|| with_driver(|d| d.blocking_erase(sector, end)))?;
             embassy_futures::yield_now().await;
             sector = end;
@@ -278,7 +278,7 @@ struct Slot {
     key: Key,
     len: usize,
     bytes: [u8; MAX_VALUE],
-    result: Result<Option<usize>, pad_store::Error>,
+    result: Result<Option<usize>, padii_store::Error>,
 }
 
 static SLOT: Mutex<CriticalSectionRawMutex, RefCell<Slot>> = Mutex::new(RefCell::new(Slot {
@@ -337,7 +337,7 @@ pub fn request_save(key: Key, bytes: &[u8]) -> Result<(), Busy> {
 /// Queues an awaited request, waiting while the slot is full, and waits
 /// for its result. One awaited client at a time: core 1's config
 /// service.
-async fn awaited(op: Op, key: Key, bytes: &[u8], out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+async fn awaited(op: Op, key: Key, bytes: &[u8], out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
     while queue(op, key, bytes, true).is_err() {
         Timer::after_millis(1).await;
     }
@@ -347,7 +347,7 @@ async fn awaited(op: Op, key: Key, bytes: &[u8], out: &mut [u8]) -> Result<Optio
         s.pending = false;
         let r = s.result;
         if let Ok(Some(n)) = r {
-            let dst = out.get_mut(..n).ok_or(pad_store::Error::BufferTooSmall(n))?;
+            let dst = out.get_mut(..n).ok_or(padii_store::Error::BufferTooSmall(n))?;
             dst.copy_from_slice(&s.bytes[..n]);
         }
         r
@@ -356,70 +356,70 @@ async fn awaited(op: Op, key: Key, bytes: &[u8], out: &mut [u8]) -> Result<Optio
 
 /// Saves `bytes` as the value of `key` (on core 0, at the end of a pass)
 /// and waits for the result.
-pub async fn save(key: Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+pub async fn save(key: Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
     awaited(Op::Save, key, bytes, &mut []).await.map(|_| ())
 }
 
 /// Reads the value of `key` into `out` (on core 0, at the end of a
 /// pass). `Ok(None)`: no value.
-pub async fn load(key: Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+pub async fn load(key: Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
     awaited(Op::Load, key, &[], out).await
 }
 
 /// Removes the value of `key` (on core 0, at the end of a pass) and
 /// waits for the result.
-pub async fn remove(key: Key) -> Result<(), pad_store::Error> {
+pub async fn remove(key: Key) -> Result<(), padii_store::Error> {
     awaited(Op::Remove, key, &[], &mut []).await.map(|_| ())
 }
 
 /// Erases the whole region, the image region and the variants area (64
 /// sector erases, each one flash step) and waits for the result.
-pub async fn format() -> Result<(), pad_store::Error> {
+pub async fn format() -> Result<(), padii_store::Error> {
     awaited(Op::Format, 0, &[], &mut []).await.map(|_| ())
 }
 
 /// Writes the image buffer that `images::write` filled to `slot`'s
 /// sector of the image region, and waits for the result.
-pub async fn write_images(slot: usize) -> Result<(), pad_store::Error> {
+pub async fn write_images(slot: usize) -> Result<(), padii_store::Error> {
     awaited(Op::ImageWrite, image_key(slot), &[], &mut []).await.map(|_| ())
 }
 
 /// Erases `slot`'s sector of the image region and waits for the result.
-pub async fn clear_images(slot: usize) -> Result<(), pad_store::Error> {
+pub async fn clear_images(slot: usize) -> Result<(), padii_store::Error> {
     awaited(Op::ImageClear, image_key(slot), &[], &mut []).await.map(|_| ())
 }
 
 /// Programs the first `used` bytes of the sealed capture log to its
 /// flash area and waits for the result (core 1, `capture::run`).
-pub async fn write_capture(used: usize) -> Result<(), pad_store::Error> {
+pub async fn write_capture(used: usize) -> Result<(), padii_store::Error> {
     // The log is at most capture::LOG_LEN (32 KB): it fits.
     let key = Key::try_from(used).unwrap_or(Key::MAX);
     awaited(Op::CaptureWrite, key, &[], &mut []).await.map(|_| ())
 }
 
 /// Erases the capture log's flash area and waits for the result.
-pub async fn clear_capture() -> Result<(), pad_store::Error> {
+pub async fn clear_capture() -> Result<(), padii_store::Error> {
     awaited(Op::CaptureErase, 0, &[], &mut []).await.map(|_| ())
 }
 
 /// Writes the capture's arm marker and waits for the result.
-pub async fn arm_capture() -> Result<(), pad_store::Error> {
+pub async fn arm_capture() -> Result<(), padii_store::Error> {
     awaited(Op::CaptureArm, 0, &[], &mut []).await.map(|_| ())
 }
 
 /// Reads the variant `id` into `out` (on core 0, at the end of a pass).
 /// `Ok(None)`: no such variant.
-pub async fn load_variant(id: u8, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+pub async fn load_variant(id: u8, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
     awaited(Op::VariantLoad, Key::from(id), &[], out).await
 }
 
 /// Saves `bytes` as the variant `id` and waits for the result.
-pub async fn save_variant(id: u8, bytes: &[u8]) -> Result<(), pad_store::Error> {
+pub async fn save_variant(id: u8, bytes: &[u8]) -> Result<(), padii_store::Error> {
     awaited(Op::VariantSave, Key::from(id), bytes, &mut []).await.map(|_| ())
 }
 
 /// Removes the variant `id` and waits for the result.
-pub async fn remove_variant(id: u8) -> Result<(), pad_store::Error> {
+pub async fn remove_variant(id: u8) -> Result<(), padii_store::Error> {
     awaited(Op::VariantRemove, Key::from(id), &[], &mut []).await.map(|_| ())
 }
 
@@ -429,7 +429,7 @@ struct VariantIndex {
     /// The area is open and its store knows every key.
     known: bool,
     lens: [u16; 256],
-    usage: Option<pad_store::Usage>,
+    usage: Option<padii_store::Usage>,
     /// The variants in the area (the lengths that are not 0).
     count: u16,
 }
@@ -447,8 +447,8 @@ pub fn variant_len(id: u8) -> Option<u16> {
     })
 }
 
-/// The variants area's use (`pad_store::Store::usage`). No flash read.
-pub fn variant_usage() -> Option<pad_store::Usage> {
+/// The variants area's use (`padii_store::Store::usage`). No flash read.
+pub fn variant_usage() -> Option<padii_store::Usage> {
     VARIANTS.lock(|v| v.borrow().usage)
 }
 
@@ -483,7 +483,7 @@ fn publish_variants(store: Option<&VariantStore<StepFlash>>) {
 async fn open_variants() -> Option<&'static mut VariantStore<StepFlash>> {
     static STORE: static_cell::StaticCell<VariantStore<StepFlash>> = static_cell::StaticCell::new();
     let start = Instant::now();
-    let store = match VariantStore::new_area(StepFlash(()), VARIANT_REGION, pad_store::VARIANTS) {
+    let store = match VariantStore::new_area(StepFlash(()), VARIANT_REGION, padii_store::VARIANTS) {
         // `run` is spawned once, so the cell is free.
         Ok(s) => STORE.try_init(s)?,
         Err(e) => {
@@ -515,8 +515,8 @@ fn image_key(slot: usize) -> Key {
 }
 
 /// An image flash step's error, as the store's.
-fn image_result(r: Result<(), Error>) -> Result<Option<usize>, pad_store::Error> {
-    r.map(|()| None).map_err(|_| pad_store::Error::Flash)
+fn image_result(r: Result<(), Error>) -> Result<Option<usize>, padii_store::Error> {
+    r.map(|()| None).map_err(|_| padii_store::Error::Flash)
 }
 
 /// The flash's unique ID (the channel's `Hello.board_uid`), read at
@@ -535,7 +535,7 @@ pub fn busy() -> bool {
 
 /// Opens the store. The first boot over another firmware formats the
 /// region: 16 sector erases, under a second. On our map the open reads
-/// the map to find the stored keys (`pad_store::Store::open`): plain XIP
+/// the map to find the stored keys (`padii_store::Store::open`): plain XIP
 /// reads, before the input task runs.
 pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
     // SAFETY: see `Shared`: the boot, on core 0, before any handle.
@@ -563,14 +563,14 @@ pub async fn open(flash: Peri<'static, FLASH>) -> Store<StepFlash> {
 }
 
 /// The settings map's use after the last request (2026-11-10,
-/// `pad_store::Store::usage`): core 0 writes it after each request, any
+/// `padii_store::Store::usage`): core 0 writes it after each request, any
 /// core reads it. `None` before the open, or when the store does not
 /// know every key.
-static USAGE: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<pad_store::Usage>>> =
+static USAGE: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<padii_store::Usage>>> =
     Mutex::new(core::cell::Cell::new(None));
 
 /// The settings map's use (see [`USAGE`]). No flash read.
-pub fn usage() -> Option<pad_store::Usage> {
+pub fn usage() -> Option<padii_store::Usage> {
     USAGE.lock(core::cell::Cell::get)
 }
 
@@ -607,21 +607,21 @@ pub async fn run(mut store: Store<StepFlash>) {
                 let images = images::run_erase_all(store.flash()).await;
                 let vars = match variants.as_mut() {
                     Some(v) => v.format().await,
-                    None => Err(pad_store::Error::Flash),
+                    None => Err(padii_store::Error::Flash),
                 };
                 settings.and(image_result(images).map(|_| ())).and(vars).map(|()| None)
             }
             Op::VariantLoad => match variants.as_mut() {
                 Some(v) => v.load(key, &mut bytes).await,
-                None => Err(pad_store::Error::Flash),
+                None => Err(padii_store::Error::Flash),
             },
             Op::VariantSave => match variants.as_mut() {
                 Some(v) => v.store(key, &bytes[..len]).await.map(|()| None),
-                None => Err(pad_store::Error::Flash),
+                None => Err(padii_store::Error::Flash),
             },
             Op::VariantRemove => match variants.as_mut() {
                 Some(v) => v.remove(key).await.map(|()| None),
-                None => Err(pad_store::Error::Flash),
+                None => Err(padii_store::Error::Flash),
             },
             Op::ImageWrite => image_result(images::run_write(store.flash(), usize::from(key)).await),
             Op::ImageClear => image_result(images::run_clear(store.flash(), usize::from(key)).await),
@@ -683,7 +683,7 @@ mod test {
     use super::{StepFlash, TEST_KEY};
     use core::sync::atomic::Ordering;
     use defmt::warn;
-    use pad_store::Store;
+    use padii_store::Store;
     use portable_atomic::AtomicU32;
 
     /// The counter as read back from the flash after the last save (or at

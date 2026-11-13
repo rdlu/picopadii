@@ -1,0 +1,17 @@
+[package]
+name = "padii-lights"
+description = "The LED composer (design §6.5): one RGB value per LED from the model, the pressed keys, the time and the LED choice. no_std, no alloc, integer math."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+padii-boards.workspace = true
+padii-config.workspace = true
+padii-core.workspace = true
+
+[lints]
+workspace = true

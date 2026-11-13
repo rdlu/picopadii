@@ -3,9 +3,6 @@
 //! of a long value row, L1/R1 go to the previous and next entry's page,
 //! L2/R2 go a page up and down in a vertical list.
 
-use pad_boards::KeyId;
-use pad_boards::haute42_cosmox::S13;
-use pad_config::{ColourSet, EffectChoice, EffectSpeed, LedColours, LedEffect};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -13,6 +10,9 @@ use pad_rp_host_tests::lights_input::LedsPreview;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
+use padii_boards::haute42_cosmox::S13;
+use padii_config::{ColourSet, EffectChoice, EffectSpeed, LedColours, LedEffect};
 
 const THEMES: [&str; 8] = ["mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"];
 
@@ -213,13 +213,13 @@ fn page_stops_at_the_ends() {
     assert_eq!(page(3, 0, 4, false), (0, 0));
 }
 
-/// The theme list shows four lines, as pad-screen draws it (each name in
+/// The theme list shows four lines, as padii-screen draws it (each name in
 /// its bar font, owner 2026-10-28): its window and its L2/R2 page are
 /// four lines; the other lists keep five.
 #[test]
 fn the_theme_list_pages_by_its_four_lines() {
-    assert_eq!(usize::from(THEME_LIST_VISIBLE), pad_screen::menu::PREVIEW_VISIBLE);
-    assert_eq!(usize::from(VISIBLE), pad_screen::menu::VISIBLE);
+    assert_eq!(usize::from(THEME_LIST_VISIBLE), padii_screen::menu::PREVIEW_VISIBLE);
+    assert_eq!(usize::from(VISIBLE), padii_screen::menu::VISIBLE);
     assert_eq!(
         (ListOf::Themes.visible(), ListOf::Effects.visible(), ListOf::Colours.visible()),
         (THEME_LIST_VISIBLE, VISIBLE, VISIBLE)

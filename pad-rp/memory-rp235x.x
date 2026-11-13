@@ -14,9 +14,9 @@ MEMORY {
        (configuration §7.2.1). Nothing links here; build.rs checks it
        against image_sector::region. */
     IMAGES : ORIGIN = 0x103E0000, LENGTH = 64K
-    /* The settings storage (src/storage.rs, crates/pad-store): the last
+    /* The settings storage (src/storage.rs, crates/padii-store): the last
        64 KB of the 4 MB that this build assumes. Nothing links here;
-       build.rs checks it against pad-store. */
+       build.rs checks it against padii-store. */
     STORAGE : ORIGIN = 0x103F0000, LENGTH = 64K
     RAM   : ORIGIN = 0x20000000, LENGTH = 512K
     /* The crash record (src/crash.rs), at the start of SRAM8, as on the

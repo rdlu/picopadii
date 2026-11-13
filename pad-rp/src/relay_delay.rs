@@ -31,7 +31,7 @@
 
 use crate::relay::SeqLock;
 use core::sync::atomic::{AtomicU32, Ordering};
-use pad_proto::relay_delay::{DELAY_BUCKETS, Delays, RelayDelayReply};
+use padii_proto::relay_delay::{DELAY_BUCKETS, Delays, RelayDelayReply};
 
 /// The words of one [`Delays`]: the count, the sum (two words), the
 /// longest delay, the buckets.

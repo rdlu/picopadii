@@ -1,4 +1,4 @@
-//! Core 1: the WS2812 chain, composed by `pad-lights` (design §6.5, M3
+//! Core 1: the WS2812 chain, composed by `padii-lights` (design §6.5, M3
 //! parts C to E) from the newest snapshot each frame.
 //!
 //! - **The parts.** The `Layout` (about 2.4 KB) is made once, for the
@@ -10,7 +10,7 @@
 //!   updated each frame. All are in a static ([`STATE`]): core 1's stack
 //!   is 32 KB.
 //! - **The brightness**: the global setting (or the menu's preview), a
-//!   perceived level (`pad_lights` puts it through a CIE L* curve); the
+//!   perceived level (`padii_lights` puts it through a CIE L* curve); the
 //!   zen mode shows a fixed 10 %, its off state none ([`crate::zen`]).
 //!   The factory 67 % gives the M1 colours. A profile's key colours
 //!   (field 17) move a key's level by its brightness step, but not in
@@ -25,7 +25,7 @@
 //!   [`FRAME_MS`], so each half of a turbo period at the highest rate
 //!   (30/s: 16.7 ms) shows in at least two frames.
 //! - **Rumble** (part E; the blinks of round 18): the stronger motor, as
-//!   the active profile's the rumble effect asks (`pad_lights::Look::rumble`).
+//!   the active profile's the rumble effect asks (`padii_lights::Look::rumble`).
 //!   The menu's Rumble page previews its choice as if a rumble were on
 //!   (`LightsConfig::rumble_preview`, owner 2026-10-29).
 //!   While a blink or a fast effect runs, a frame comes each
@@ -54,10 +54,10 @@ use embassy_rp::peripherals::PIO1;
 use embassy_rp::pio_programs::ws2812::{Grb, PioWs2812};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, Timer};
-use pad_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyColours, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
-use pad_core::{Buttons, PinMap};
-use pad_identity::keyboard::{DEFAULT_KEYMAP, key};
-use pad_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
+use padii_config::{DEFAULT_RUMBLE_SPEED, EffectSpeed, KeyColours, LedColours, LedPreset, MAX_LED_BRIGHTNESS, Rumble};
+use padii_core::{Buttons, PinMap};
+use padii_identity::keyboard::{DEFAULT_KEYMAP, key};
+use padii_lights::{Colours, Input, KeySet, Layout, Look, Motion, Rgb8, Theme, compose};
 use smart_leds::RGB8;
 use static_cell::StaticCell;
 // `swap` on the M0+: portable-atomic, over the critical section.
@@ -85,7 +85,7 @@ pub struct LightsConfig {
     pub preset: Option<LedPreset>,
     /// The running profile's own key colours (field 17), over the
     /// colours; `None` when it has none, or when the global setting
-    /// names colours for every profile (`pad_config::key_colours`).
+    /// names colours for every profile (`padii_config::key_colours`).
     pub key_colours: Option<KeyColours>,
     /// The running profile's pin map: the colour sets, the turbo blink
     /// and the Caps Lock key read it.

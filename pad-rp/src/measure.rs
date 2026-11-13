@@ -9,7 +9,7 @@
 //! report taken.
 //!
 //! The stats go out through a test-only vendor request on EP0, laid out
-//! by `pad_core::latency` and documented in `docs/spike-m0.md` ("Measure
+//! by `padii_core::latency` and documented in `docs/spike-m0.md` ("Measure
 //! stats request").
 
 /// `inject-key` (a test build): the S16's B1 (GPIO 6, `board.toml`) is
@@ -37,7 +37,7 @@ pub use off::*;
 
 #[cfg(not(feature = "measure"))]
 mod off {
-    use pad_core::{Buttons, PinSample};
+    use padii_core::{Buttons, PinSample};
 
     pub struct Timing;
 
@@ -63,8 +63,8 @@ mod imp {
     use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
     use embassy_time::Instant;
     use embassy_usb::control::{InResponse, OutResponse, Recipient, Request as Setup, RequestType};
-    use pad_core::latency::{FLAG_INJECT, Stats};
-    use pad_core::{Buttons, PinSample};
+    use padii_core::latency::{FLAG_INJECT, Stats};
+    use padii_core::{Buttons, PinSample};
 
     /// `bRequest` of the measure stats request ('M'). The control channel
     /// will use 0x47 ('G').

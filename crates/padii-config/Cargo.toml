@@ -1,0 +1,17 @@
+[package]
+name = "padii-config"
+description = "The config schema (design §7.1): the model ID, the global settings and the profiles, as CBOR sections. no_std, no alloc, no flash code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+padii-core.workspace = true
+padii-boards.workspace = true
+minicbor.workspace = true
+heapless.workspace = true
+
+[lints]
+workspace = true

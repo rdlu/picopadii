@@ -145,7 +145,7 @@ pub async fn leave_bus() -> u32 {
         embassy_time::Timer::after_millis(5).await;
     };
     pull_up(true);
-    crate::capture::event(pad_proto::capture::Event::Attach);
+    crate::capture::event(padii_proto::capture::Event::Attach);
     defmt::info!("proxy: the device side is on the bus again after {} ms", off.elapsed().as_millis());
     seen
 }

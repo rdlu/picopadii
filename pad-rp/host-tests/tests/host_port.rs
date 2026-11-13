@@ -1,7 +1,7 @@
 //! The host port's record (2026-11-06; `src/host_record.rs`) and its
 //! request on the channel.
 //!
-//! The descriptors are captures (pad-identity's fixtures, its README
+//! The descriptors are captures (padii-identity's fixtures, its README
 //! names the sources) and the boot keyboard of the HID spec: never bytes
 //! from the code under test.
 //!
@@ -10,12 +10,12 @@
 mod pad;
 
 use pad::*;
-use pad_proto::host::{HostFailure, HostInterface, HostPort, HostReport, HostSpeed};
 use pad_rp_host_tests::host_record::{Device, parse_config};
+use padii_proto::host::{HostFailure, HostInterface, HostPort, HostReport, HostSpeed};
 
-/// pad-identity's fixtures: captures.
+/// padii-identity's fixtures: captures.
 fn fixture(name: &str) -> Vec<u8> {
-    let path = format!("{}/../../crates/pad-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../crates/padii-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -133,7 +133,7 @@ fn alternate_settings_and_many_interfaces() {
 fn the_record() {
     use pad_rp_host_tests::host_record::Record;
     let mut r = Record::new();
-    assert_eq!(*r.reply(), pad_proto::HostPortReply::default());
+    assert_eq!(*r.reply(), padii_proto::HostPortReply::default());
     r.tick(1_000);
     r.tick(1_400);
     r.tick(900);
@@ -332,7 +332,7 @@ fn the_record_of_the_frame_clock() {
 /// layout (§9.6.3, §9.6.5, §9.6.6) and the HID class descriptor (HID 1.11
 /// §6.2.1): one HID interface with two endpoints, IN 0x81 and OUT 0x01,
 /// 64 bytes each, `bInterval` 8. The real controller's has the same
-/// values (tmk's dump, pad-identity's `switch-pro-tmk.bin`).
+/// values (tmk's dump, padii-identity's `switch-pro-tmk.bin`).
 const SWITCH_PRO_BY_HAND: [u8; 41] = [
     0x09, 0x02, 0x29, 0x00, 0x01, 0x01, 0x00, 0xA0, 0xFA, // configuration: 41 bytes, 1 interface
     0x09, 0x04, 0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, // interface 0: 2 endpoints, HID
@@ -410,8 +410,8 @@ fn send_tries() {
 /// result.
 #[test]
 fn send_tally() {
-    use pad_proto::host::{HostSendReply, HostSendResult as R};
     use pad_rp_host_tests::host_record::{SendTally, TryAnswer as A};
+    use padii_proto::host::{HostSendReply, HostSendResult as R};
     let mut t = SendTally::new();
     assert_eq!((t.tries(), t.timeout()), (0, R::NakTimeout));
     assert_eq!(t.reply(R::Sent, 5), HostSendReply { result: Some(R::Sent), time_ms: 5, ..HostSendReply::default() });
@@ -432,8 +432,8 @@ fn send_tally() {
 /// The hand-off of a send between the config service and the host task.
 #[test]
 fn the_send_box() {
-    use pad_proto::host::{HostSendReply, HostSendResult as R};
     use pad_rp_host_tests::host_record::SendBox;
+    use padii_proto::host::{HostSendReply, HostSendResult as R};
     let reply = |r, time_ms| HostSendReply { result: Some(r), time_ms, naks: 0, ..HostSendReply::default() };
     let mut b = SendBox::new();
     // No device that the host task polls.
@@ -489,8 +489,8 @@ fn the_send_box() {
 /// with the OUT endpoint, a send, the first report.
 #[test]
 fn the_record_log() {
-    use pad_proto::host::{HostEvent, HostEventKind as K, HostSendReply, HostSendResult};
     use pad_rp_host_tests::host_record::{Record, input_endpoint, output_endpoint};
+    use padii_proto::host::{HostEvent, HostEventKind as K, HostSendReply, HostSendResult};
     let ev = |kind, time_ms, id: Option<(u16, u16)>| HostEvent {
         kind: Some(kind),
         time_ms,
@@ -561,12 +561,12 @@ struct FakeLink(std::sync::Mutex<pad_rp_host_tests::host_record::SendBox>);
 
 #[cfg(feature = "host-port")]
 impl pad_rp_host_tests::channel::HostLink for FakeLink {
-    fn submit(&self, bytes: &[u8]) -> Result<(), pad_proto::HostSendReply> {
+    fn submit(&self, bytes: &[u8]) -> Result<(), padii_proto::HostSendReply> {
         self.0.lock().unwrap().submit(bytes, 7)
     }
 
-    fn poll_done(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<pad_proto::HostSendReply> {
-        use pad_proto::host::{HostSendReply, HostSendResult};
+    fn poll_done(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<padii_proto::HostSendReply> {
+        use padii_proto::host::{HostSendReply, HostSendResult};
         let mut b = self.0.lock().unwrap();
         if b.take().is_some() {
             b.finish(HostSendReply {
@@ -579,13 +579,13 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
         b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
 
-    fn submit_control(&self, c: &pad_proto::HostControl<'_>) -> Option<pad_proto::HostControlReply> {
+    fn submit_control(&self, c: &padii_proto::HostControl<'_>) -> Option<padii_proto::HostControlReply> {
         CONTROL.lock().unwrap().submit(c, 7)
     }
 
     /// The device answers each IN with string 0 (US English only).
-    fn poll_control(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<pad_proto::HostControlReply> {
-        use pad_proto::host::{HostControlData, HostControlReply, HostControlResult};
+    fn poll_control(&self, _: &mut core::task::Context<'_>) -> core::task::Poll<padii_proto::HostControlReply> {
+        use padii_proto::host::{HostControlData, HostControlReply, HostControlResult};
         let mut b = CONTROL.lock().unwrap();
         if let Some(c) = b.take() {
             let data = c.is_in().then(|| HostControlData::from_slice(&[0x04, 0x03, 0x09, 0x04]));
@@ -594,12 +594,12 @@ impl pad_rp_host_tests::channel::HostLink for FakeLink {
         b.collect().map_or(core::task::Poll::Pending, core::task::Poll::Ready)
     }
 
-    fn switch(&self, req: &pad_proto::HostSwitch) -> pad_proto::HostSwitchReply {
+    fn switch(&self, req: &padii_proto::HostSwitch) -> padii_proto::HostSwitchReply {
         SWITCH.lock().unwrap().request(req, 13)
     }
 
     /// The pure part of the firmware's reply, at 5000 ms.
-    fn relay_delay(&self, reset: bool) -> pad_proto::RelayDelayReply {
+    fn relay_delay(&self, reset: bool) -> padii_proto::RelayDelayReply {
         pad_rp_host_tests::relay_delay::reply(reset, 5_000)
     }
 }
@@ -614,8 +614,8 @@ static SWITCH: std::sync::Mutex<pad_rp_host_tests::host_switch::SwitchHost> =
 #[cfg(feature = "host-port")]
 #[test]
 fn the_channel_runs_the_switch_host() {
-    use pad_proto::{HostSwitch, SwitchState};
     use pad_rp_host_tests::host_record::SendBox;
+    use padii_proto::{HostSwitch, SwitchState};
     static LINK: std::sync::LazyLock<FakeLink> =
         std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
     let mut flash = MockFlash::new();
@@ -646,8 +646,8 @@ fn the_channel_runs_the_switch_host() {
 #[cfg(feature = "host-port")]
 #[test]
 fn the_channel_reads_the_relay_delays() {
-    use pad_proto::RelayDelay;
     use pad_rp_host_tests::host_record::SendBox;
+    use padii_proto::RelayDelay;
     static LINK: std::sync::LazyLock<FakeLink> =
         std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
     let mut flash = MockFlash::new();
@@ -679,8 +679,8 @@ static CONTROL: std::sync::Mutex<pad_rp_host_tests::host_record::ControlBox> =
 #[cfg(feature = "host-port")]
 #[test]
 fn the_channel_runs_a_control_transfer() {
-    use pad_proto::host::{HostControl, HostControlResult};
     use pad_rp_host_tests::host_record::SendBox;
+    use padii_proto::host::{HostControl, HostControlResult};
     static LINK: std::sync::LazyLock<FakeLink> =
         std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
     let mut flash = MockFlash::new();
@@ -716,8 +716,8 @@ fn the_channel_runs_a_control_transfer() {
 #[cfg(feature = "host-port")]
 #[test]
 fn the_channel_sends() {
-    use pad_proto::host::{HostSend, HostSendReply, HostSendResult};
     use pad_rp_host_tests::host_record::SendBox;
+    use padii_proto::host::{HostSend, HostSendReply, HostSendResult};
     static LINK: std::sync::LazyLock<FakeLink> =
         std::sync::LazyLock::new(|| FakeLink(std::sync::Mutex::new(SendBox::new())));
     let mut flash = MockFlash::new();
@@ -762,7 +762,7 @@ fn the_channel_answers_with_the_record() {
     assert!(h.capabilities.has(Cap::HostPort));
     let f = pad.request(t, 1, &Request::HostPort(HostPort {}));
     let Reply::HostPort(r) = reply(&f) else { panic!("{:?}", reply(&f)) };
-    assert_eq!(r, pad_proto::HostPortReply::default());
+    assert_eq!(r, padii_proto::HostPortReply::default());
     let mut rec = Record::new();
     rec.attach(HostSpeed::Low, 0);
     rec.enumerated(&Device::parse(&fixture("ds3-gimx-lsusb.bin")).unwrap(), &HID_SPEC_KEYBOARD, 0).unwrap();
@@ -786,10 +786,10 @@ fn the_default_build_has_no_host_port() {
     assert!(!h.capabilities.has(Cap::HostPort));
     assert!(!h.capabilities.has(Cap::HostSend));
     assert_eq!(code(&pad.error(t, 1, &Request::HostPort(HostPort {}))), Code::NotSupported);
-    let send = Request::HostSend(pad_proto::host::HostSend { bytes: &[0x80, 0x02] });
+    let send = Request::HostSend(padii_proto::host::HostSend { bytes: &[0x80, 0x02] });
     assert_eq!(code(&pad.error(t, 2, &send)), Code::NotSupported);
     assert!(!h.capabilities.has(Cap::HostSwitch));
-    let switch = Request::HostSwitch(pad_proto::HostSwitch::default());
+    let switch = Request::HostSwitch(padii_proto::HostSwitch::default());
     assert_eq!(code(&pad.error(t, 3, &switch)), Code::NotSupported);
 }
 
@@ -797,8 +797,8 @@ fn the_default_build_has_no_host_port() {
 /// busy, the reply, and the close in the middle of a transfer.
 #[test]
 fn control_box() {
-    use pad_proto::host::{HostControl, HostControlReply, HostControlResult as R};
     use pad_rp_host_tests::host_record::{ControlBox, control_reply};
+    use padii_proto::host::{HostControl, HostControlReply, HostControlResult as R};
     let mut b = ControlBox::new();
     // String 1 in US English (USB 2.0 §9.4.3).
     let get = HostControl { request_type: 0x80, request: 0x06, value: 0x0301, index: 0x0409, length: 255, data: &[] };
@@ -841,8 +841,8 @@ fn control_box() {
 /// its `wValue` (2026-11-07): the round compares a drop with them.
 #[test]
 fn the_log_has_the_control_transfers() {
-    use pad_proto::host::{HostControlResult, HostEventKind};
     use pad_rp_host_tests::host_record::{Record, control_reply};
+    use padii_proto::host::{HostControlResult, HostEventKind};
     let mut r = Record::new();
     r.controlled(&control_reply(HostControlResult::Done, 3_100), 0x0301);
     r.controlled(&control_reply(HostControlResult::Timeout, 3_700), 0x2200);

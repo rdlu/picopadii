@@ -8,7 +8,7 @@
 //! (drivers/hid/hid-input.c): button usage `n` is `BTN_GAMEPAD + n - 1`
 //! up to 16, then `BTN_TRIGGER_HAPPY`; X, Y, Z, Rx, Ry, Rz are `ABS_X` to
 //! `ABS_RZ`; the hat is `ABS_HAT0X`/`ABS_HAT0Y`. The usages are chosen so
-//! that these are the xpad codes (`pad_identity::hid_gamepad`).
+//! that these are the xpad codes (`padii_identity::hid_gamepad`).
 
 mod common;
 

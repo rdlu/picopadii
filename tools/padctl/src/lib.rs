@@ -18,7 +18,7 @@
 //!   round; gamepadii is the real client).
 //! - [`leds`]: the LED values as text, both ways.
 //! - [`config_backup`]: `backup` and `restore`, the config backup as a
-//!   file (pad-client reads, writes and checks it).
+//!   file (padii-client reads, writes and checks it).
 //! - [`secret`]: the XSM3 key file and the secret's status as text
 //!   (`padctl xsm3`, 2026-11-04).
 //! - [`status`]: `Status` as text (the unsaved sections, the next mode).
@@ -30,9 +30,9 @@
 //! - [`usbfs`]: the transport, control transfers on `/dev/bus/usb/BBB/DDD`.
 //!
 //! The EP0 flow (`Hello`, Submit and Collect, the section read and write)
-//! and the probe policy are pad-client's; padctl keeps sysfs, usbfs, the
-//! command line and the text. All the encoding is pad-proto's, the
-//! validation pad-config's.
+//! and the probe policy are padii-client's; padctl keeps sysfs, usbfs, the
+//! command line and the text. All the encoding is padii-proto's, the
+//! validation padii-config's.
 
 pub mod capture;
 pub mod config_backup;

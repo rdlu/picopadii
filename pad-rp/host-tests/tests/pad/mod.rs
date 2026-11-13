@@ -1,21 +1,16 @@
 //! The channel's test pad, shared by the channel tests: the firmware's
 //! USB side (`front.rs`) and core 1's work (`channel/`), with a fake USB
 //! (setup packets and data on EP0, frames on the vendor interface) and
-//! pad-store's mock flash in place of core 0.
+//! padii-store's mock flash in place of core 0.
 //!
 //! Each test file uses a part of it, and the imports are for all of them.
 #![allow(dead_code, unused_imports, reason = "each test file uses a part of the harness")]
 
-#[path = "../../../../crates/pad-store/tests/common/mod.rs"]
+#[path = "../../../../crates/padii-store/tests/common/mod.rs"]
 pub mod mock;
 
 pub use core::cell::RefCell;
 pub use mock::{MockFlash, block_on};
-pub use pad_config::*;
-pub use pad_proto::ep0::{Ep0Op, Setup};
-pub use pad_proto::frame::{Assembled, Header, MAX_FRAME_LEN, Packets, Reassembler};
-pub use pad_proto::msg::*;
-pub use pad_proto::{Code, Error, Reply, Request, SectionReader, decode_reply_frame};
 pub use pad_rp_host_tests::board::{BOARD, MODEL, keys};
 pub use pad_rp_host_tests::channel::{self, Actions, After, Env, FrontLock, OUT_LEN, RawEdge, Service, Storage, Watch};
 pub use pad_rp_host_tests::config::{self, Config};
@@ -23,7 +18,12 @@ pub use pad_rp_host_tests::front::{Cbor, EVENT_BYTES, Front, Now};
 pub use pad_rp_host_tests::layer::{Banner, MESSAGE_MS, Message, Pc};
 pub use pad_rp_host_tests::mode::Mode;
 pub use pad_rp_host_tests::zen::{self, Calm, DISPLAY_OFF, DISPLAY_ON, Panel};
-pub use pad_store::{RP2040_REGION, Store};
+pub use padii_config::*;
+pub use padii_proto::ep0::{Ep0Op, Setup};
+pub use padii_proto::frame::{Assembled, Header, MAX_FRAME_LEN, Packets, Reassembler};
+pub use padii_proto::msg::*;
+pub use padii_proto::{Code, Error, Reply, Request, SectionReader, decode_reply_frame};
+pub use padii_store::{RP2040_REGION, Store};
 
 /// The store, and how many loads core 1 asked for (on the pad, each is a
 /// hand-off to core 0, and a key the store lacks is a scan of the map),
@@ -31,17 +31,17 @@ pub use pad_store::{RP2040_REGION, Store};
 pub struct Flash<'a>(pub Store<&'a mut MockFlash>, pub u32, pub Box<channel::RamImages>);
 
 impl Storage for Flash<'_> {
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
         self.1 += 1;
         self.0.load(key, out).await
     }
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
         self.0.store(key, bytes).await
     }
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error> {
         self.0.remove(key).await
     }
-    async fn format(&mut self) -> Result<(), pad_store::Error> {
+    async fn format(&mut self) -> Result<(), padii_store::Error> {
         self.2.erase_all();
         self.0.format().await
     }
@@ -54,7 +54,7 @@ impl Storage for Flash<'_> {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.2.write(slot, parts)
     }
-    fn usage(&mut self) -> Option<pad_store::Usage> {
+    fn usage(&mut self) -> Option<padii_store::Usage> {
         self.0.usage()
     }
     // The variants area (2026-11-11), in RAM.
@@ -71,7 +71,7 @@ impl Storage for Flash<'_> {
     fn variant_len(&mut self, id: u8) -> Option<u16> {
         Some(self.2.variants.len(id))
     }
-    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+    fn variant_usage(&mut self) -> Option<(padii_store::Usage, u16)> {
         Some(self.2.variants.usage())
     }
 }
@@ -177,7 +177,7 @@ impl<'a> Pad<'a> {
     pub fn hello(&mut self) -> u32 {
         let f = self.ep0_in(Ep0Op::Hello(Hello { nonce: 0x0102 })).unwrap();
         match decode_reply_frame(&f).unwrap() {
-            pad_proto::Incoming::Reply(_, Reply::Hello(h)) => {
+            padii_proto::Incoming::Reply(_, Reply::Hello(h)) => {
                 assert_eq!(h.nonce, 0x0102);
                 h.token
             }
@@ -202,7 +202,7 @@ impl<'a> Pad<'a> {
     pub fn done(&mut self, token: u32, seq: u16, req: &Request<'_>) -> Done {
         let f = self.request(token, seq, req);
         match decode_reply_frame(&f).unwrap() {
-            pad_proto::Incoming::Reply(_, Reply::Done { to, done }) if to == req.id() => done,
+            padii_proto::Incoming::Reply(_, Reply::Done { to, done }) if to == req.id() => done,
             other => panic!("{req:?}: {other:?}"),
         }
     }
@@ -233,7 +233,7 @@ impl<'a> Pad<'a> {
         while let Some(g) = r.next() {
             *seq += 1;
             let f = self.request(token, *seq, &Request::GetSection(g));
-            let Ok(pad_proto::Incoming::Reply(_, Reply::GetSection(d))) = decode_reply_frame(&f) else {
+            let Ok(padii_proto::Incoming::Reply(_, Reply::GetSection(d))) = decode_reply_frame(&f) else {
                 panic!("{:?}", decode_reply_frame(&f))
             };
             r.push(&d).unwrap();
@@ -256,7 +256,7 @@ impl<'a> Pad<'a> {
                 assert_eq!(d.staged, Some(all.len() as u16));
             }
         }
-        let crc = pad_proto::crc32(&all) ^ u32::from(bad_crc);
+        let crc = padii_proto::crc32(&all) ^ u32::from(bad_crc);
         *seq += 1;
         self.request(token, *seq, &Request::Apply(Apply { len: all.len() as u32, crc }))
     }
@@ -268,7 +268,7 @@ pub fn header(f: &[u8]) -> Header {
 
 pub fn reply(f: &[u8]) -> Reply<'_> {
     match decode_reply_frame(f).unwrap() {
-        pad_proto::Incoming::Reply(_, r) => r,
+        padii_proto::Incoming::Reply(_, r) => r,
         other => panic!("{other:?}"),
     }
 }

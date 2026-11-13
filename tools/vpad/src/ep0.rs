@@ -3,7 +3,7 @@
 //! `dummy_hcd` answers SET_ADDRESS, and the feature and status requests
 //! that it knows, by itself; the rest come here.
 
-use pad_identity::{Descriptors, hid};
+use padii_identity::{Descriptors, hid};
 
 /// A setup packet (`struct usb_ctrlrequest`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -123,7 +123,7 @@ impl Ep0 {
     }
 
     /// The string for a string index, in the order of
-    /// [`pad_identity::descriptors`]: 1 manufacturer, 2 product, 3 serial,
+    /// [`padii_identity::descriptors`]: 1 manufacturer, 2 product, 3 serial,
     /// then one per interface string.
     pub fn string(&self, index: u8) -> Option<&'static str> {
         let d = &self.descriptors.device;
@@ -160,8 +160,8 @@ impl Ep0 {
             // descriptor set that binds WinUSB to the vendor interface.
             (0x40, code)
                 if s.request_type == 0xC0
-                    && code == pad_identity::channel::MS_OS_20_VENDOR_CODE
-                    && s.index == pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
+                    && code == padii_identity::channel::MS_OS_20_VENDOR_CODE
+                    && s.index == padii_identity::channel::MS_OS_20_DESCRIPTOR_INDEX
                     && self.descriptors.ms_os_20.is_some() =>
             {
                 Reply::Data(self.descriptors.ms_os_20.unwrap_or_default().to_vec())
@@ -260,12 +260,12 @@ pub fn string_descriptor(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pad_identity::xinput::DESCRIPTORS;
+    use padii_identity::xinput::DESCRIPTORS;
 
     fn ep0() -> Ep0 {
         let mut config = [0u8; 512];
         let n = DESCRIPTORS.write_config(&mut config).unwrap();
-        Ep0::new(DESCRIPTORS, config[..n].to_vec()).with_vendor_in(pad_identity::xinput::capabilities)
+        Ep0::new(DESCRIPTORS, config[..n].to_vec()).with_vendor_in(padii_identity::xinput::capabilities)
     }
 
     fn setup(bytes: [u8; 8]) -> Setup {
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(xsm3, string_descriptor(DESCRIPTORS.interfaces[3].string.unwrap()));
         // Index 3 is the serial number: the passive mark.
         let serial = data(e.handle(&setup([0x80, 0x06, 0x03, 0x03, 0x09, 0x04, 0xFF, 0]), 0));
-        assert_eq!(serial, string_descriptor(pad_proto::usb::SERIAL_MARK));
+        assert_eq!(serial, string_descriptor(padii_proto::usb::SERIAL_MARK));
         // No vendor interface, so no string 5.
         assert_eq!(e.handle(&setup([0x80, 0x06, 0x05, 0x03, 0x09, 0x04, 0xFF, 0]), 0), Reply::Stall);
         // The Microsoft OS string descriptor is not part of this identity.
@@ -376,8 +376,8 @@ mod tests {
     /// HID gamepad (an identity with the vendor interface).
     #[test]
     fn bos_and_ms_os_20() {
-        use pad_identity::channel::{MS_OS_20_DESCRIPTOR_INDEX, MS_OS_20_VENDOR_CODE};
-        let hid = pad_identity::hid_gamepad::DESCRIPTORS;
+        use padii_identity::channel::{MS_OS_20_DESCRIPTOR_INDEX, MS_OS_20_VENDOR_CODE};
+        let hid = padii_identity::hid_gamepad::DESCRIPTORS;
         let e = Ep0::new(hid, Vec::new());
         let bos = data(e.handle(&setup([0x80, 0x06, 0x00, 0x0F, 0, 0, 0xFF, 0]), 0));
         let mut want = [0u8; 64];
@@ -399,7 +399,7 @@ mod tests {
     }
 
     fn hid_ep0() -> Ep0 {
-        use pad_identity::keyboard::{DESCRIPTORS, REPORT_DESCRIPTOR};
+        use padii_identity::keyboard::{DESCRIPTORS, REPORT_DESCRIPTOR};
         let mut config = [0u8; 512];
         let n = DESCRIPTORS.write_config(&mut config).unwrap();
         Ep0::new(DESCRIPTORS, config[..n].to_vec()).with_hid_report(REPORT_DESCRIPTOR)
@@ -410,7 +410,7 @@ mod tests {
         let e = hid_ep0();
         // usbhid: the report descriptor, wLength = wDescriptorLength.
         let r = data(e.handle(&setup([0x81, 0x06, 0x00, 0x22, 0, 0, 0xFF, 0]), 1));
-        assert_eq!(r, pad_identity::keyboard::REPORT_DESCRIPTOR);
+        assert_eq!(r, padii_identity::keyboard::REPORT_DESCRIPTOR);
         let h = data(e.handle(&setup([0x81, 0x06, 0x00, 0x21, 0, 0, 9, 0]), 1));
         assert_eq!(h[..2], [9, 0x21]);
         assert_eq!(u16::from_le_bytes([h[7], h[8]]) as usize, r.len());
@@ -435,10 +435,10 @@ mod tests {
     fn xpad_vendor_request() {
         let e = ep0();
         let r = data(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 20, 0]), 1));
-        assert_eq!(r, pad_identity::xinput::CAPS_INPUT);
+        assert_eq!(r, padii_identity::xinput::CAPS_INPUT);
         // The rumble capabilities, and a short wLength.
         let r = data(e.handle(&setup([0xC1, 0x01, 0x00, 0x00, 0, 0, 8, 0]), 1));
-        assert_eq!(r, pad_identity::xinput::CAPS_RUMBLE);
+        assert_eq!(r, padii_identity::xinput::CAPS_RUMBLE);
         assert_eq!(data(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 0, 0, 4, 0]), 1)).len(), 4);
         assert_eq!(e.handle(&setup([0xC1, 0x01, 0x00, 0x01, 1, 0, 20, 0]), 1), Reply::Stall);
         let bare = Ep0::new(DESCRIPTORS, e.config().to_vec());

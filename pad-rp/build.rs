@@ -2,7 +2,7 @@
 //! and hands the layout's settings storage region to `src/storage.rs`,
 //! its image region to `src/images.rs`, its capture log to
 //! `src/capture/mod.rs` and its variants area to `src/storage.rs`, which
-//! check them against `pad-store`,
+//! check them against `padii-store`,
 //! `src/image_sector.rs` and the capture's size at build time.
 
 use std::{env, fs, path::PathBuf};
@@ -76,7 +76,7 @@ fn git(args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// At most 32 bytes (`pad_proto::BUILD_ID_LEN`).
+/// At most 32 bytes (`padii_proto::BUILD_ID_LEN`).
 fn build_id() -> String {
     let Some(hash) = git(&["rev-parse", "--short=12", "HEAD"]) else { return "unknown".into() };
     let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());

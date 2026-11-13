@@ -5,26 +5,26 @@
 //! total 0; `Apply` resolves and checks the preset slots; `Save` copies
 //! RAM to flash).
 //!
-//! The bytes padctl sends are checked against pad-config's and
-//! pad-proto's golden fixtures, not against padctl's own encoding.
+//! The bytes padctl sends are checked against padii-config's and
+//! padii-proto's golden fixtures, not against padctl's own encoding.
 
 #![allow(clippy::result_large_err, reason = "the scripted pad answers with the wire's `Error`, as the firmware does")]
 
-use pad_boards::haute42_cosmox::keys;
-use pad_boards::{Board, Model};
-use pad_client::*;
-use pad_proto::ep0::{Ep0Op, Setup};
-use pad_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
-use pad_proto::msg::*;
-use pad_proto::pad_config::{
+use padctl::global::{self, Saved, SetOptions};
+use padctl::{leds, preset, profile};
+use padii_boards::haute42_cosmox::keys;
+use padii_boards::{Board, Model};
+use padii_client::*;
+use padii_proto::ep0::{Ep0Op, Setup};
+use padii_proto::frame::{HEADER_LEN, Header, MAX_FRAME_LEN};
+use padii_proto::msg::*;
+use padii_proto::padii_config::{
     BlinkBy, ColourSet, DpadModeCode, EffectChoice, EffectSpeed, LedColours, LedEffect, LedPresetRecord, OldLedRef,
     OldLedSetting, ProfileMetaRecord, ProfileRecord, Rgb, Rumble, RumbleColour, RumbleEffect, RumbleLeds, SectionId,
     Slot, SocdCode, SolidColour, decode_section, encode_section, factory_default,
 };
-use pad_proto::session::Seq;
-use pad_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
-use padctl::global::{self, Saved, SetOptions};
-use padctl::{leds, preset, profile};
+use padii_proto::session::Seq;
+use padii_proto::{Code, Error, Reply, Request, StatusReply, crc32, decode_request_frame};
 
 use std::path::PathBuf;
 
@@ -37,8 +37,8 @@ fn s16() -> (&'static Board, &'static Model) {
 
 fn info() -> PadInfo {
     PadInfo {
-        major: pad_proto::MAJOR,
-        minor: pad_proto::MINOR,
+        major: padii_proto::MAJOR,
+        minor: padii_proto::MINOR,
         token: TOKEN,
         build_id: "test".into(),
         board: "haute42-cosmox".into(),
@@ -46,7 +46,7 @@ fn info() -> PadInfo {
         model_id: "haute42-s16".into(),
         board_uid: [0; 8],
         caps: Cap::ALL.iter().map(|c| *c as u16).collect(),
-        modes: vec![pad_proto::InputMode::XInput],
+        modes: vec![padii_proto::InputMode::XInput],
         model_hash: 0,
         key_count: 16,
         slot_count: 16,
@@ -68,14 +68,14 @@ fn read_fixture(dir: &str, name: &str) -> Vec<u8> {
     std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// pad-config's golden section bytes.
+/// padii-config's golden section bytes.
 fn config_fixture(name: &str) -> Vec<u8> {
-    read_fixture("pad-config", name)
+    read_fixture("padii-config", name)
 }
 
-/// pad-proto's golden message bytes (no frame header).
+/// padii-proto's golden message bytes (no frame header).
 fn proto_fixture(name: &str) -> Vec<u8> {
-    read_fixture("pad-proto", name)
+    read_fixture("padii-proto", name)
 }
 
 fn frame(header: Header, message: &[u8]) -> Vec<u8> {
@@ -84,7 +84,7 @@ fn frame(header: Header, message: &[u8]) -> Vec<u8> {
     f
 }
 
-fn enc<R: pad_proto::pad_config::Record>(rec: &R) -> Vec<u8> {
+fn enc<R: padii_proto::padii_config::Record>(rec: &R) -> Vec<u8> {
     let mut b = [0u8; 600];
     let n = encode_section(rec, &mut b).unwrap();
     b[..n].to_vec()
@@ -206,7 +206,7 @@ fn the_choice_lists() {
         let mut out = Vec::new();
         let mut first = 0;
         loop {
-            let l = pad_proto::choices::list(ListChoices { kind, first });
+            let l = padii_proto::choices::list(ListChoices { kind, first });
             out.extend(l.entries.iter().cloned());
             match l.next {
                 Some(n) => first = n,
@@ -311,7 +311,7 @@ fn an_old_preset_field_and_the_edits() {
     profile::set(&mut r, "led_colours=jewels").unwrap();
     assert_eq!((r.leds, r.led_colours), (old.leds, Some(LedColours::Set(ColourSet::Jewels))));
 
-    let mut g = pad_proto::pad_config::GlobalRecord {
+    let mut g = padii_proto::padii_config::GlobalRecord {
         leds: Some(OldLedSetting::Custom(1)),
         led_fallback: Some(OldLedRef::Custom(1)),
         ..Default::default()
@@ -391,7 +391,7 @@ impl Store {
 enum Canned {
     /// Computed from the sections.
     No,
-    /// pad-proto's fixture (`20-list-led-presets`, `19-clear-led-preset`
+    /// padii-proto's fixture (`20-list-led-presets`, `19-clear-led-preset`
     /// or `00-error-preset-in-use`).
     Fixture,
 }
@@ -546,11 +546,11 @@ impl Sim {
         if self.list == Canned::Fixture {
             return frame(Header::reply(0, 0), &proto_fixture("20-list-led-presets.rep.cbor"));
         }
-        let mut entries = pad_proto::List::new();
+        let mut entries = padii_proto::List::new();
         for (s, bytes) in self.ram.iter() {
             if let SectionId::LedPreset(n) = s {
                 let rec: LedPresetRecord = decode_section(bytes).unwrap();
-                let name = rec.name.unwrap_or(pad_proto::pad_config::WireText::Ok(Default::default()));
+                let name = rec.name.unwrap_or(padii_proto::padii_config::WireText::Ok(Default::default()));
                 entries.push(LedPresetEntry { slot: *n, name, hash: crc32(bytes) }).unwrap();
             }
         }
@@ -566,7 +566,7 @@ impl Ep0 for Sim {
         match Ep0Op::parse(&setup).expect("a channel request") {
             Ep0Op::Status => {
                 let s = StatusReply {
-                    mode: Some(pad_proto::InputMode::XInput),
+                    mode: Some(padii_proto::InputMode::XInput),
                     profile: 0,
                     flags: if self.ram != self.flash { status_flags::UNSAVED } else { 0 },
                     uptime_ms: 1,
@@ -646,7 +646,7 @@ fn put_preset(sim: Sim, n: u8, e: &[&str]) -> (Sim, Result<preset::PutOutcome, S
 }
 
 /// 2026-10-29: Lightning in red at speed 80. The bytes sent are
-/// pad-config's golden `profile-rumble-split-s16` (`{15: 80, 16: {0: 8,
+/// padii-config's golden `profile-rumble-split-s16` (`{15: 80, 16: {0: 8,
 /// 1: 2}}`).
 #[test]
 fn set_profile_rumble_sends_the_golden_record() {
@@ -679,7 +679,7 @@ fn set_profile_rumble_sends_the_golden_record() {
     assert_eq!(sim.profile(0).rumble, None, "the default blink is not in the full record");
 }
 
-/// 2026-11-13: the merge's five fields. The bytes sent are pad-config's
+/// 2026-11-13: the merge's five fields. The bytes sent are padii-config's
 /// golden `profile-added-s16` (fields 20 to 24 by hand from RFC 8949).
 #[test]
 fn set_profile_merge_sends_the_golden_record() {
@@ -698,7 +698,7 @@ fn set_profile_merge_sends_the_golden_record() {
     assert_eq!(line("added_dead_zone"), ("25 %".into(), Some("10 %".into())));
     assert_eq!(line("added_rumble"), ("false".into(), Some("true".into())));
     // Refused before anything goes to the pad.
-    let mut rec = pad_proto::pad_config::ProfileRecord::default();
+    let mut rec = padii_proto::padii_config::ProfileRecord::default();
     assert!(profile::set(&mut rec, "added_dead_zone=51").is_err());
     assert!(profile::set(&mut rec, "added_sticks=left").is_err());
     profile::set(&mut rec, "added_dead_zone=0%").unwrap();
@@ -708,7 +708,7 @@ fn set_profile_merge_sends_the_golden_record() {
 }
 
 /// 2026-10-29: a profile's own key colours (field 17) in padctl's text
-/// form. The bytes sent are pad-config's golden
+/// form. The bytes sent are padii-config's golden
 /// `profile-key-colours-s16` (bytes by hand from the CDDL).
 #[test]
 fn set_profile_key_colours_sends_the_golden_record() {
@@ -730,7 +730,7 @@ fn set_profile_key_colours_sends_the_golden_record() {
     assert!(sim.requests.is_empty());
 }
 
-/// A record from an older firmware with the old field 12 (pad-config's
+/// A record from an older firmware with the old field 12 (padii-config's
 /// golden `profile-rumble-blink-s16`, `{12: [5, 0, 0x40C0B0]}`): `get
 /// profile` shows it mapped (a blink in teal); an edit writes field 16.
 #[test]
@@ -752,7 +752,7 @@ fn an_old_rumble_field_is_shown_and_mapped() {
 }
 
 /// Round 18, L8: a profile takes the colours of custom preset 0. The
-/// bytes sent are pad-config's golden `profile-colours-custom-s16`.
+/// bytes sent are padii-config's golden `profile-colours-custom-s16`.
 #[test]
 fn set_profile_colours_to_a_custom_preset_sends_the_golden_record() {
     let (sim, r, _) = set_profile(Sim::new().with_preset(0), 0, &["led_colours=custom:0"]);
@@ -761,7 +761,7 @@ fn set_profile_colours_to_a_custom_preset_sends_the_golden_record() {
     assert_eq!(sim.profile(0).led_colours, Some(LedColours::Custom(0)));
 }
 
-/// Chase at 80 % with Lavender: pad-config's golden
+/// Chase at 80 % with Lavender: padii-config's golden
 /// `profile-leds-split-s16`.
 #[test]
 fn set_profile_effect_and_colours_send_the_golden_record() {
@@ -775,7 +775,7 @@ fn set_profile_effect_and_colours_send_the_golden_record() {
 }
 
 /// A profile saved before round 18 with a preset in the old field
-/// (pad-config's golden `profile-leds-s16`, `{10: [1, 0]}`): `get
+/// (padii-config's golden `profile-leds-s16`, `{10: [1, 0]}`): `get
 /// profile` shows the preset's colours and its old effect; an effect
 /// edit keeps the colours.
 #[test]
@@ -856,7 +856,7 @@ fn set_profile_new_fills_an_empty_slot() {
     assert!(out.created && out.written);
     assert_eq!(c.dev.requests, ["GetSection", "Begin", "Put", "Apply", "Save", "GetSection"]);
     let rainbow = Some(EffectChoice::Effect(EffectSpeed::new(LedEffect::Rainbow)));
-    let want = pad_proto::pad_config::Profile { led_effect: rainbow, ..factory_default(model) };
+    let want = padii_proto::padii_config::Profile { led_effect: rainbow, ..factory_default(model) };
     assert_eq!(c.dev.puts, [(SectionRef::Profile(3), enc(&want.to_record()))]);
     assert_eq!(c.dev.profile(3).led_effect, Some(EffectSpeed::new(LedEffect::Rainbow)));
     assert!(log.iter().any(|l| l.contains("--new")), "{log:?}");
@@ -933,7 +933,7 @@ fn get_profile_shows_every_field() {
     assert_eq!(rec, None);
 }
 
-/// pad-config's golden preset (`led-preset-s16`): a preset from before
+/// padii-config's golden preset (`led-preset-s16`): a preset from before
 /// round 18 with its old effect (Static at 50). `preset put` writes
 /// colours only, so the bytes sent are the golden ones once the old
 /// effect is the record's.
@@ -1009,7 +1009,7 @@ fn preset_list_reads_the_fixture() {
     assert_eq!(preset::show_list(&c.list_led_presets(&info(), 0).unwrap()), "no custom presets\n");
 }
 
-/// `preset clear 3`: the request is pad-proto's golden
+/// `preset clear 3`: the request is padii-proto's golden
 /// `19-clear-led-preset`, then the save.
 #[test]
 fn preset_clear_sends_the_golden_request_then_saves() {
@@ -1024,7 +1024,7 @@ fn preset_clear_sends_the_golden_request_then_saves() {
     assert!(log.iter().any(|l| l.contains("cleared")), "{log:?}");
 }
 
-/// A slot still in use: pad-proto's golden refusal (`216` at
+/// A slot still in use: padii-proto's golden refusal (`216` at
 /// `profile[1].led_colours`). The error names the field and what to do; no save.
 #[test]
 fn preset_clear_of_a_slot_in_use_is_refused_clearly() {
@@ -1059,7 +1059,7 @@ fn preset_clear_after_the_profile_lets_go() {
 
 #[test]
 fn global_effect_colours_and_fallbacks() {
-    let mut r = pad_proto::pad_config::GlobalRecord::default();
+    let mut r = padii_proto::padii_config::GlobalRecord::default();
     global::set(&mut r, "led_effect=ripple:20").unwrap();
     global::set(&mut r, "led_colours=four-colours").unwrap();
     global::set(&mut r, "effect_fallback=static").unwrap();
@@ -1080,7 +1080,7 @@ fn global_effect_colours_and_fallbacks() {
 /// names them.
 #[test]
 fn key_and_shift_edits() {
-    use pad_proto::pad_config::{Button, KeyAction};
+    use padii_proto::padii_config::{Button, KeyAction};
     let (_, model) = s16();
     let mut r = factory_default(model).to_record();
     profile::set(&mut r, "key=r3:macro-0").unwrap();
@@ -1103,7 +1103,7 @@ fn key_and_shift_edits() {
 /// `profiles`: one line per slot, with the macros hash (field 7).
 #[test]
 fn the_profiles_list() {
-    use pad_proto::pad_config::WireText;
+    use padii_proto::padii_config::WireText;
     let e = ProfileEntry {
         slot: 3,
         name: WireText::Ok("Fighter".try_into().unwrap()),
@@ -1125,7 +1125,7 @@ fn the_profiles_list() {
 /// A pad that gives the name's limit in `Hello` field 21: 24 characters,
 /// 96 bytes.
 fn info_named() -> PadInfo {
-    PadInfo { name_len: 96, profile_name: Some(pad_proto::NameLimit { chars: 24, bytes: 96 }), ..info() }
+    PadInfo { name_len: 96, profile_name: Some(padii_proto::NameLimit { chars: 24, bytes: 96 }), ..info() }
 }
 
 fn set_named(sim: Sim, info: &PadInfo, n: u8, e: &[&str], create: bool) -> (Sim, Result<profile::SetOutcome, String>) {
@@ -1149,7 +1149,7 @@ fn name_of(m: Option<&ProfileMetaRecord>) -> Option<String> {
 }
 
 /// `name=Default` on a slot with no meta record: the bytes sent are
-/// pad-config's golden `factory-meta.cbor`, and only the meta record goes.
+/// padii-config's golden `factory-meta.cbor`, and only the meta record goes.
 #[test]
 fn set_profile_name_sends_the_golden_meta_record() {
     let (sim, r) = set_named(Sim::new(), &info_named(), 0, &["name=Default"], false);

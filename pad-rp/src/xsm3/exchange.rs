@@ -103,7 +103,7 @@ pub struct Work {
 pub struct Counts {
     pub answered: u32,
     pub refused: u32,
-    /// The code of the last refusal (pad-proto's `XSM3_REFUSALS`, from 1).
+    /// The code of the last refusal (padii-proto's `XSM3_REFUSALS`, from 1).
     pub last_refusal: Option<u8>,
     /// The longest step's compute, in µs.
     pub longest_us: Option<u32>,

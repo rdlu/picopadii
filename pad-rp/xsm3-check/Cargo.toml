@@ -17,7 +17,7 @@ publish = false
 [workspace]
 
 [dependencies]
-pad-proto = { path = "../../crates/pad-proto" }
+padii-proto = { path = "../../crates/padii-proto" }
 xsm3 = "0.1.0"
 
 # The console side of the test: the same ciphers as the xsm3 crate.

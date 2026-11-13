@@ -32,9 +32,9 @@ use embassy_sync::signal::Signal;
 use embassy_time::Timer;
 use embassy_usb::driver::{Endpoint as _, EndpointIn as _, EndpointOut as _};
 use heapless::Deque;
-use pad_proto::frame::{Assembled, Packets, Reassembler};
-use pad_proto::msg::EventKind;
-use pad_proto::{Code, ImagePart, MAX_FRAME_LEN};
+use padii_proto::frame::{Assembled, Packets, Reassembler};
+use padii_proto::msg::EventKind;
+use padii_proto::{Code, ImagePart, MAX_FRAME_LEN};
 
 /// The channel's state on the USB side, shared by both cores.
 pub static FRONT: Mutex<CriticalSectionRawMutex, RefCell<Front>> = Mutex::new(RefCell::new(Front::new()));
@@ -117,7 +117,7 @@ pub async fn events() {
 #[embassy_executor::task]
 pub async fn vendor_out(mut ep: crate::usb::EpOut) {
     let mut r = Reassembler::new();
-    let mut packet = [0u8; pad_proto::usb::PACKET_LEN];
+    let mut packet = [0u8; padii_proto::usb::PACKET_LEN];
     let mut frame = [0u8; MAX_FRAME_LEN];
     loop {
         ep.wait_enabled().await;
@@ -166,7 +166,7 @@ pub async fn vendor_in(mut ep: crate::usb::EpIn) {
 pub struct CoreZero;
 
 impl Storage for CoreZero {
-    fn usage(&mut self) -> Option<pad_store::Usage> {
+    fn usage(&mut self) -> Option<padii_store::Usage> {
         storage::usage()
     }
     fn capture(&mut self) -> &[u8] {
@@ -190,7 +190,7 @@ impl Storage for CoreZero {
     }
     async fn save_variant(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
         storage::save_variant(id, bytes).await.map_err(|e| match e {
-            pad_store::Error::Full => Code::StorageFull,
+            padii_store::Error::Full => Code::StorageFull,
             _ => Code::WriteFailed,
         })
     }
@@ -200,19 +200,19 @@ impl Storage for CoreZero {
     fn variant_len(&mut self, id: u8) -> Option<u16> {
         storage::variant_len(id)
     }
-    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+    fn variant_usage(&mut self) -> Option<(padii_store::Usage, u16)> {
         storage::variant_usage().map(|u| (u, storage::variant_count()))
     }
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
         storage::load(key, out).await
     }
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
         storage::save(key, bytes).await
     }
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error> {
         storage::remove(key).await
     }
-    async fn format(&mut self) -> Result<(), pad_store::Error> {
+    async fn format(&mut self) -> Result<(), padii_store::Error> {
         storage::format().await
     }
     async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
@@ -231,7 +231,7 @@ impl Storage for CoreZero {
     fn image_hash(&mut self, slot: u8, part: ImagePart) -> Option<u32> {
         let s = images::read(usize::from(slot))?;
         let b = image_part(&s, part);
-        let h = (!b.is_empty()).then(|| pad_config::crc::crc32(b));
+        let h = (!b.is_empty()).then(|| padii_config::crc::crc32(b));
         s.is_current().then_some(h).flatten()
     }
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {

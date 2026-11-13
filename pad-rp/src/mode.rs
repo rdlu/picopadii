@@ -8,12 +8,12 @@
 //! this file.
 
 use core::sync::atomic::{AtomicU8, Ordering};
-use pad_boards::Platform;
-use pad_core::{Frame, PinSample};
-use pad_identity::{
+use padii_boards::Platform;
+use padii_core::{Frame, PinSample};
+use padii_identity::{
     Descriptors, hid_gamepad, hori, keyboard, learn, ps3, switch_pro, switch2_pro, xinput, xinput_plus,
 };
-use pad_proto::capture::Stream;
+use padii_proto::capture::Stream;
 
 /// The endpoint of the input reports: IN 1 in every identity (a host
 /// test checks it; `usb::REPORT_IN`).
@@ -67,7 +67,7 @@ const _: () = assert!(ps3::REPORT_LEN <= MAX_REPORT);
 /// there (the HID report descriptor, the XInput capabilities). The
 /// configuration descriptor is written into its own buffer at build time.
 /// The control channel's frames are up to 512 bytes each way on EP0
-/// (`pad_proto::MAX_FRAME_LEN`: a Submit's data, a Collect's reply).
+/// (`padii_proto::MAX_FRAME_LEN`: a Submit's data, a Collect's reply).
 /// Host test: `pad-rp/host-tests`.
 pub const CONTROL_BUF_LEN: usize = 512;
 pub const CONFIG_DESC_LEN: usize = 256;
@@ -134,7 +134,7 @@ impl Mode {
     }
 
     /// The host may not take opposing directions, so SOCD "off" becomes
-    /// neutral ([`pad_core::SocdMode::for_host`]). The Switch (both
+    /// neutral ([`padii_core::SocdMode::for_host`]). The Switch (both
     /// identities): GP2040-CE does the same for it (`resolveSOCDMode`),
     /// and Switch games are not known to cope with left + right. The PS3:
     /// design §6, the `socd` stage (off becomes neutral on the PS3). The PC
@@ -231,7 +231,7 @@ impl Mode {
 }
 
 /// A Switch Pro full report (`0x30`) without the identity's state: timer
-/// 0, the IMU zeros (`pad_identity::switch_pro`, module comment).
+/// 0, the IMU zeros (`padii_identity::switch_pro`, module comment).
 fn switch_pro_full(f: &Frame) -> [u8; switch_pro::REPORT_LEN] {
     let mut r = [0u8; switch_pro::REPORT_LEN];
     r[0] = switch_pro::input::FULL;
@@ -242,7 +242,7 @@ fn switch_pro_full(f: &Frame) -> [u8; switch_pro::REPORT_LEN] {
 }
 
 /// A Switch 2 Pro report (`0x09`) without the identity's state: counter
-/// 0, features off (`pad_identity::switch2_pro`).
+/// 0, features off (`padii_identity::switch2_pro`).
 fn switch2_pro_report(f: &Frame) -> [u8; switch2_pro::REPORT_LEN] {
     let mut r = [0u8; switch2_pro::REPORT_LEN];
     r[0] = switch2_pro::INPUT_REPORT;
@@ -254,7 +254,7 @@ fn switch2_pro_report(f: &Frame) -> [u8; switch2_pro::REPORT_LEN] {
 
 /// The XInput set of interfaces of this build: the capture's four
 /// (`xinput::DESCRIPTORS`), the channel on EP0 (as in Switch mode; the
-/// reason is in `pad_identity::channel`).
+/// reason is in `padii_identity::channel`).
 #[cfg(not(any(feature = "xinput-if0", feature = "xinput-if01")))]
 pub const XINPUT_DESCRIPTORS: &Descriptors = &xinput::DESCRIPTORS;
 /// The HID gamepad and the keyboard: their interface and the vendor

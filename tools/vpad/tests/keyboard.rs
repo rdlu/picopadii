@@ -37,7 +37,7 @@ const KEY_LEFT: u16 = 105;
 const KEY_RIGHT: u16 = 106;
 const KEY_DOWN: u16 = 108;
 
-/// `pad_identity::keyboard::DEFAULT_KEYMAP`, as evdev codes.
+/// `padii_identity::keyboard::DEFAULT_KEYMAP`, as evdev codes.
 const CASES: &[Case] = &[
     ("dpad-up", &[(EV_KEY, KEY_UP, 1)]),
     ("dpad-down", &[(EV_KEY, KEY_DOWN, 1)]),

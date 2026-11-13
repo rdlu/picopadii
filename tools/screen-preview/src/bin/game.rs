@@ -10,7 +10,7 @@
 //! The pad uses the largest label font whose grid has a box for every
 //! label. A pressed action shows its box inverted.
 //!
-//! pad-screen draws everything ([`render_game`]) and checks the
+//! padii-screen draws everything ([`render_game`]) and checks the
 //! profile; its tests check that no box touches another box, the bar
 //! or the history.
 
@@ -24,12 +24,12 @@ use std::process::ExitCode;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X13_BOLD};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use pad_boards::Platform;
-use pad_boards::haute42_cosmox::{BOARD, S16};
-use pad_core::{Buttons, Dpad};
-use pad_screen::game::{ICON_LARGE_BYTES, ICON_SMALL_BYTES};
-use pad_screen::themes::{self, Theme};
-use pad_screen::{
+use padii_boards::Platform;
+use padii_boards::haute42_cosmox::{BOARD, S16};
+use padii_core::{Buttons, Dpad};
+use padii_screen::game::{ICON_LARGE_BYTES, ICON_SMALL_BYTES};
+use padii_screen::themes::{self, Theme};
+use padii_screen::{
     Action, GameData, GameFrame, GameIcon, HEIGHT, History, InputSet, Names, Place, WIDTH, game_grid, place,
     render_game,
 };
@@ -196,7 +196,7 @@ fn actions(ex: &Example) -> Vec<Action<'static>> {
         .collect()
 }
 
-/// Draws the game screen of `ex` with pad-screen (its checks included).
+/// Draws the game screen of `ex` with padii-screen (its checks included).
 fn draw(theme: Theme, ex: &Example, pressed: bool) -> Result<Mono, String> {
     let large: [u8; ICON_LARGE_BYTES] = icon_bytes(&ex.icon10);
     let small: [u8; ICON_SMALL_BYTES] = icon_bytes(&ex.icon);
@@ -264,7 +264,7 @@ fn run(out: &Path) -> Result<(), String> {
         for (short, long) in ex.actions {
             println!("  {short:<4}  {long}");
         }
-        // Draw every theme, both bars, both states (pad-screen's tests check them).
+        // Draw every theme, both bars, both states (padii-screen's tests check them).
         for theme in themes::THEMES {
             for inverted in [false, true] {
                 for pressed in [false, true] {

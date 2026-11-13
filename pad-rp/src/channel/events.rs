@@ -30,8 +30,8 @@ pub struct RawEdge {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Actions {
     pub key: [u8; 32],
-    pub normal: [Option<pad_config::KeyAction>; 32],
-    pub shift: [Option<pad_config::KeyAction>; 32],
+    pub normal: [Option<padii_config::KeyAction>; 32],
+    pub shift: [Option<padii_config::KeyAction>; 32],
 }
 
 impl Actions {
@@ -62,7 +62,7 @@ impl Actions {
             if profile.fn_toggles_turbo(model, k.id)
                 && let Some(x) = a.shift.get_mut(k.gpio as usize)
             {
-                *x = Some(pad_config::KeyAction::Turbo);
+                *x = Some(padii_config::KeyAction::Turbo);
             }
         }
         for (k, act) in profile.shift.iter() {
@@ -101,14 +101,14 @@ impl Actions {
             let action = if is_down {
                 let action = if e.shifted & bit != 0 {
                     // A turbo toggle ran on the config, not as a key.
-                    self.shift[i].filter(|a| *a != pad_config::KeyAction::Turbo)
+                    self.shift[i].filter(|a| *a != padii_config::KeyAction::Turbo)
                 } else if e.game & bit != 0 {
                     self.normal[i]
                 } else {
                     None
                 };
                 // A system action ran on the config, not as a key.
-                let action = action.filter(|a| !a.is_system() && *a != pad_config::KeyAction::None);
+                let action = action.filter(|a| !a.is_system() && *a != padii_config::KeyAction::None);
                 down.0[i] = action;
                 action
             } else {
@@ -123,7 +123,7 @@ impl Actions {
 /// The action that each GPIO's down edge reported, for its up edge
 /// ([`Actions::edges`]). Core 1's events task keeps one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DownActions(pub [Option<pad_config::KeyAction>; 32]);
+pub struct DownActions(pub [Option<padii_config::KeyAction>; 32]);
 
 impl DownActions {
     pub const NONE: Self = Self([None; 32]);

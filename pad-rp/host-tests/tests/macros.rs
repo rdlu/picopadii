@@ -1,15 +1,15 @@
 //! The macros on the channel (decision 2026-11-10, configuration
 //! §7.1.1), phase 1: the pad stores, reads, writes, hashes and reverts
-//! the sections (the player: `macro_player.rs`). The section bytes are pad-proto's
+//! the sections (the player: `macro_player.rs`). The section bytes are padii-proto's
 //! golden fixture.
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
+use padii_config::crc::crc32;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -141,7 +141,7 @@ fn the_checks() {
     let zero = [s, Step { hold_ms: 0, ..s }];
     let r = refused(&mut pad, &mut seq, SectionRef::Macros(0), &macros(&[None, Some(Macro::once(&zero))]));
     assert_eq!(r, (Code::OutOfRange, at("macros[0][1].steps[1]")));
-    let unknown = [Step { buttons: pad_core::Buttons(1 << 20), ..s }];
+    let unknown = [Step { buttons: padii_core::Buttons(1 << 20), ..s }];
     let r = refused(&mut pad, &mut seq, SectionRef::Macros(0), &macros(&[Some(Macro::once(&unknown))]));
     assert_eq!(r, (Code::UnknownCode, at("macros[0][0].steps[0]")));
     let again = macros(&[Some(Macro { again: 5, ..Macro::once(&[s]) })]);
@@ -176,7 +176,7 @@ fn a_macro_key_action() {
     ok(&pad.transaction(t, &mut seq, &[(SectionRef::Profile(0), &record(&key(KeyAction::Macro(3))))], false));
     let rt = pad.svc.runtime(&pad.cfg, &ENV);
     let b1 = MODEL.key(keys::B1).unwrap().gpio as usize;
-    assert_eq!(rt.pin_map.0[b1], pad_core::Action::None);
+    assert_eq!(rt.pin_map.0[b1], padii_core::Action::None);
     let e = error_of(&pad.transaction(
         t,
         &mut seq,

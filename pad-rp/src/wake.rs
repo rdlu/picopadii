@@ -88,7 +88,7 @@ pub fn count_configured(configured: bool) {
 }
 
 /// The Switch 2 Pro's command task: the console started its init
-/// (`03 0D`, `pad_identity::switch2_pro::is_init_start`).
+/// (`03 0D`, `padii_identity::switch2_pro::is_init_start`).
 pub fn count_init() {
     bump(&INITS);
 }

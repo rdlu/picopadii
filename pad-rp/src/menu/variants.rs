@@ -22,7 +22,7 @@ use super::{Dir, MenuPage, dir, goes_back, page, page_key, scroll, step};
 use crate::board::keys;
 use crate::config::Config;
 use crate::layer::{Layer, Message, Outcome, VariantKeys};
-use pad_boards::KeyId;
+use padii_boards::KeyId;
 
 /// The key that adds the variant under the cursor to the favourites or
 /// takes it out: Y (B4), as ES-DE's favourite key.

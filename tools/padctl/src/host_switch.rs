@@ -3,9 +3,9 @@
 //! handshake`: the words of a `HostSwitch` request.
 
 use crate::host::time_text;
-use pad_proto::host_switch::NEUTRAL_RUMBLE;
-use pad_proto::pad_config::Added;
-use pad_proto::{
+use padii_proto::host_switch::NEUTRAL_RUMBLE;
+use padii_proto::padii_config::Added;
+use padii_proto::{
     HostAdoptFailure, HostAnswer, HostRelay, HostStep, HostStepKind, HostSwitch, HostSwitchReply, HostTrace,
     SwitchState,
 };
@@ -279,7 +279,7 @@ pub fn relay_text(rl: &HostRelay) -> String {
 /// The relay's delays (2026-11-12, `RelayDelay`): for each interval the
 /// copies, the mean, p50 and p99 (the upper edge of their bucket), the
 /// longest, and the buckets.
-pub fn delay_text(r: &pad_proto::RelayDelayReply) -> String {
+pub fn delay_text(r: &padii_proto::RelayDelayReply) -> String {
     let secs = f64::from(r.since_ms) / 1000.0;
     let mut s = format!("relay delay (the last {secs:.1} s):\n");
     for (name, d) in [("to endpoint", &r.to_endpoint), ("to host", &r.to_host)] {
@@ -301,7 +301,7 @@ pub fn delay_text(r: &pad_proto::RelayDelayReply) -> String {
             .buckets
             .iter()
             .enumerate()
-            .map(|(i, n)| match pad_proto::DELAY_EDGES_US.get(i) {
+            .map(|(i, n)| match padii_proto::DELAY_EDGES_US.get(i) {
                 Some(&e) => {
                     let p = format!("{lower}-{e}:{n}");
                     lower = e;
@@ -384,7 +384,7 @@ pub fn parse_rumble(words: &[&str]) -> Result<[u8; 8], String> {
                 }
                 Ok(n)
             };
-            Ok(pad_identity::switch_pro::rumble_bytes(step(l)?, step(r)?))
+            Ok(padii_identity::switch_pro::rumble_bytes(step(l)?, step(r)?))
         }
         _ => Err("give LEFT RIGHT (0 to 100), off, or raw and 8 hex bytes".into()),
     }

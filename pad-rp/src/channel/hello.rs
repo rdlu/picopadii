@@ -17,7 +17,7 @@ pub struct HelloInfo<'a> {
 #[derive(Default)]
 pub struct HelloName {
     /// The set name of the published reply; `None`: nothing published.
-    published: Option<heapless::String<{ pad_config::PAD_NAME_LEN }>>,
+    published: Option<heapless::String<{ padii_config::PAD_NAME_LEN }>>,
 }
 
 impl HelloName {
@@ -31,7 +31,7 @@ impl HelloName {
         if self.published.as_ref() == Some(&cfg.global.name) {
             return false;
         }
-        let name = pad_config::effective_name(&cfg.global.name, env.model, &info.board_uid);
+        let name = padii_config::effective_name(&cfg.global.name, env.model, &info.board_uid);
         let mut b = [0u8; MAX_FRAME_LEN];
         let Some(n) = hello_message(env, info, &name, &mut b) else { return false };
         if !front.with(|f| f.publish_hello(&b[..n])) {
@@ -95,16 +95,16 @@ pub fn capabilities(env: &Env) -> CapSet {
 
 /// The `Hello` reply message (`[1, {…}]`) with nonce `0xFFFF` and token
 /// `0xFFFF_FFFF`, for [`crate::front::Front::publish_hello`].
-/// `name` is the pad's effective name (`pad_config::effective_name`).
+/// `name` is the pad's effective name (`padii_config::effective_name`).
 pub fn hello_message(env: &Env, info: &HelloInfo<'_>, name: &str, out: &mut [u8]) -> Option<usize> {
     let mut modes = List::new();
     for m in Mode::ALL {
         let _ = modes.push(config::input_mode_of(m));
     }
     let r = HelloReply {
-        magic: pad_proto::HELLO_MAGIC,
-        major: pad_proto::MAJOR,
-        minor: pad_proto::MINOR,
+        magic: padii_proto::HELLO_MAGIC,
+        major: padii_proto::MAJOR,
+        minor: padii_proto::MINOR,
         nonce: 0xFFFF,
         token: 0xFFFF_FFFF,
         capabilities: capabilities(env),
@@ -113,11 +113,11 @@ pub fn hello_message(env: &Env, info: &HelloInfo<'_>, name: &str, out: &mut [u8]
         board: env.board.id,
         board_name: env.board.name,
         model_id: env.model.id,
-        model_hash: pad_proto::model_hash(env.board, env.model),
+        model_hash: padii_proto::model_hash(env.board, env.model),
         key_count: env.model.keys.len() as u8,
         modes,
         slot_count: MAX_PROFILES as u8,
-        name_len: pad_config::PROFILE_NAME_LEN as u8,
+        name_len: padii_config::PROFILE_NAME_LEN as u8,
         staging_len: STAGING_LEN as u16,
         led_preset_count: MAX_LED_PRESETS as u8,
         unsaved_sections: Some(super::OVERLAY as u8),
@@ -125,15 +125,15 @@ pub fn hello_message(env: &Env, info: &HelloInfo<'_>, name: &str, out: &mut [u8]
         name: Some(name),
         // The name limits (2026-11-11): each one fits a u8.
         profile_name: Some(NameLimit {
-            chars: pad_config::PROFILE_NAME_CHARS as u8,
-            bytes: pad_config::PROFILE_NAME_LEN as u8,
+            chars: padii_config::PROFILE_NAME_CHARS as u8,
+            bytes: padii_config::PROFILE_NAME_LEN as u8,
         }),
         variant_name: Some(NameLimit {
-            chars: pad_config::VARIANT_NAME_CHARS as u8,
-            bytes: pad_config::VARIANT_NAME_LEN as u8,
+            chars: padii_config::VARIANT_NAME_CHARS as u8,
+            bytes: padii_config::VARIANT_NAME_LEN as u8,
         }),
-        macro_name_len: Some(pad_config::MACRO_NAME_LEN as u8),
-        variant_short_len: Some(pad_config::VARIANT_SHORT_LEN as u8),
+        macro_name_len: Some(padii_config::MACRO_NAME_LEN as u8),
+        variant_short_len: Some(padii_config::VARIANT_SHORT_LEN as u8),
     };
     Reply::Hello(r).encode(out).ok()
 }

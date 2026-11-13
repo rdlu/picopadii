@@ -9,14 +9,14 @@
 //! - Colours: `default-colours` (the idle blue and the white press), a
 //!   colour set by key (`four-colours`, `Lavender`) or code (`18`), or
 //!   `custom:<slot>` (a preset, 0-based, below 16).
-//! - padctl prints each value by its key (pad-config `Keyed`).
+//! - padctl prints each value by its key (padii-config `Keyed`).
 //! - A colour: `#RRGGBB`, `0xRRGGBB` or `RRGGBB`.
 //! - A key: the board's input name (`b1`, `left`, `turbo`), case
-//!   ignored, as pad-config's errors name keys.
+//!   ignored, as padii-config's errors name keys.
 
-use pad_boards::{Board, KeyId, Model};
-use pad_proto::msg::{ChoiceEntry, ChoiceKind};
-use pad_proto::pad_config::{
+use padii_boards::{Board, KeyId, Model};
+use padii_proto::msg::{ChoiceEntry, ChoiceKind};
+use padii_proto::padii_config::{
     BlinkBy, ColourSet, DEFAULT_LED_SPEED, EffectChoice, EffectSpeed, LedColours, LedEffect, MAX_LED_PRESETS, Rgb,
     RumbleColour, RumbleEffect, SolidColour, WireText,
 };
@@ -53,7 +53,7 @@ pub fn effect(v: &str) -> Result<LedEffect, String> {
 }
 
 /// An effect with its speed: `NAME` (speed 50) or `NAME:SPEED`. The
-/// range of the speed is pad-config's check.
+/// range of the speed is padii-config's check.
 pub fn effect_speed(v: &str) -> Result<EffectSpeed, String> {
     let (name, speed) = match v.split_once(':') {
         Some((n, s)) => (n, s.trim().parse::<u8>().map_err(|_| format!("{v:?}: the speed is a number from 0 to 100"))?),
@@ -265,7 +265,7 @@ pub fn choice_kind(v: &str) -> Result<u8, String> {
     }
 }
 
-fn text(t: &pad_proto::Name) -> String {
+fn text(t: &padii_proto::Name) -> String {
     match t {
         WireText::Ok(s) => s.to_string(),
         WireText::TooLong(n) => format!("({n} bytes, too long)"),
@@ -275,7 +275,7 @@ fn text(t: &pad_proto::Name) -> String {
 /// The pad's choices, one a line: the code, the key, the name, and what
 /// the pad says of each (the parameters, the own colour, the RGB).
 pub fn show_choices(entries: &[ChoiceEntry]) -> String {
-    use pad_proto::pad_config::leds::rumble::params;
+    use padii_proto::padii_config::leds::rumble::params;
     let mut out = String::new();
     for e in entries {
         let mut notes = Vec::new();

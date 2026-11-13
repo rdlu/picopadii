@@ -1,4 +1,4 @@
-//! The custom LED presets (pad-config's `LedPresetRecord`, the section
+//! The custom LED presets (padii-config's `LedPresetRecord`, the section
 //! `[6, slot]`) for `padctl preset list|get|put|clear`.
 //!
 //! - `list` is the EP0 direct read `ListLedPresets`: the slots that hold
@@ -7,7 +7,7 @@
 //!   reads with total 0).
 //! - `put` edits the slot's record (an empty slot starts from a record
 //!   with no fields: no name, every key dark), checks it with
-//!   pad-config, writes it in one transaction and saves. A preset holds
+//!   padii-config, writes it in one transaction and saves. A preset holds
 //!   colours only (round 18): the effect is a profile's or the global
 //!   `led_effect`. A preset from before keeps its old effect and speed
 //!   (`effect=default` drops them).
@@ -19,14 +19,14 @@
 
 use crate::global::{Saved, SetOptions, explain, model_of, save_per, write_and_save};
 use crate::leds;
-use pad_boards::{Board, Model};
-use pad_client::{Client, Ep0, PadInfo};
-use pad_proto::msg::{LedPresetList, SectionRef};
-use pad_proto::pad_config::{
+use padii_boards::{Board, Model};
+use padii_client::{Client, Ep0, PadInfo};
+use padii_proto::msg::{LedPresetList, SectionRef};
+use padii_proto::padii_config::{
     KeyMap, LedPreset, LedPresetRecord, MAX_LED_PRESET_LEN, MAX_MAP_KEYS, NAME_LEN, Rgb, WireText, decode_section,
     encode_section,
 };
-use pad_proto::session::Seq;
+use padii_proto::session::Seq;
 
 /// The fields `preset put` changes.
 pub const FIELDS: [&str; 3] = ["name", "pressed", "colours"];
@@ -182,7 +182,7 @@ pub struct PutOutcome {
     pub saved: Saved,
 }
 
-/// `preset put`: read slot `n`, apply `edits`, validate with pad-config,
+/// `preset put`: read slot `n`, apply `edits`, validate with padii-config,
 /// write it in one transaction, save (per `opts`), read it back.
 pub fn put<T: Ep0>(
     c: &mut Client<T>,

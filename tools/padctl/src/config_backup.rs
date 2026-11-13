@@ -1,15 +1,15 @@
 //! `backup FILE` and `restore FILE`: the config backup (M4 part D,
 //! design §8.12) as a file. The read, the write and the checks are
-//! pad-client's ([`pad_client::Client::backup`],
-//! [`pad_client::Client::restore`]); padctl keeps the file and the text.
+//! padii-client's ([`padii_client::Client::backup`],
+//! [`padii_client::Client::restore`]); padctl keeps the file and the text.
 //!
 //! A config backup is not a flash backup (`mise run pad:backup`, a
 //! picotool copy of the whole flash in BOOTSEL): it holds the config
 //! sections only.
 
-use pad_client::backup::Section;
-use pad_client::{Backup, FlashState, RestoreError};
-use pad_proto::msg::SectionRef;
+use padii_client::backup::Section;
+use padii_client::{Backup, FlashState, RestoreError};
+use padii_proto::msg::SectionRef;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
@@ -52,7 +52,7 @@ pub fn summary(b: &Backup) -> String {
         _ => None,
     });
     let images: Vec<String> = slots(&b.sections, |s| match s.image() {
-        Some((pad_proto::ImagePart::Labels, n)) => n,
+        Some((padii_proto::ImagePart::Labels, n)) => n,
         Some(_) | None => None,
     });
     let macros: Vec<String> = slots(&b.sections, |s| match s {

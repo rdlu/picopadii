@@ -36,8 +36,8 @@
 
 use crate::mode::Mode;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering, fence};
-use pad_config::Added;
-use pad_identity::switch_pro::{Calibration, REPORT_LEN};
+use padii_config::Added;
+use padii_identity::switch_pro::{Calibration, REPORT_LEN};
 
 /// A report this old or older is not fresh: the relay sends neutral
 /// reports (the step 2 design, decision 6).
@@ -460,7 +460,7 @@ impl Picker {
 /// - `pick`: [`Picker::pick`] with no refresh (`stale` false): a fresh
 ///   report not sent yet.
 pub fn replaces(waiting: Option<u8>, reply: bool, pick: Pick) -> bool {
-    let full = waiting == Some(pad_identity::switch_pro::input::FULL);
+    let full = waiting == Some(padii_identity::switch_pro::input::FULL);
     match pick {
         Pick::Copy(..) => full && !reply,
         Pick::Neutral | Pick::Nothing => false,
@@ -525,7 +525,7 @@ pub const fn carries(added: Added, session: bool) -> bool {
 
 /// The relay's restart waits until the channel had no request for this
 /// long (2026-11-09): a client's write goes on after its `Apply` (a
-/// `Save`, a read back), and the restart cuts it otherwise. pad-client
+/// `Save`, a read back), and the restart cuts it otherwise. padii-client
 /// collects each reply within 5 ms.
 pub const RESTART_QUIET_MS: u64 = 300;
 /// The relay's restart comes at most this long after the change, also

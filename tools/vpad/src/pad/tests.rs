@@ -4,13 +4,13 @@
 
 use super::*;
 use crate::script::{Held, parse_held, parse_script};
-use pad_core::{Buttons, Dpad, SocdMode};
-use pad_proto::ep0::Ep0Op;
-use pad_proto::msg::{Event, Events, Hello};
-use pad_proto::{Incoming, Reply, decode_reply_frame};
 use pad_rp_host_tests::board::keys;
 use pad_rp_host_tests::front::Front;
 use pad_rp_host_tests::menu;
+use padii_core::{Buttons, Dpad, SocdMode};
+use padii_proto::ep0::Ep0Op;
+use padii_proto::msg::{Event, Events, Hello};
+use padii_proto::{Incoming, Reply, decode_reply_frame};
 use std::sync::{Arc, Mutex};
 
 struct Run {
@@ -177,7 +177,7 @@ fn fn_and_a_key_toggles_its_turbo() {
 #[test]
 fn a_shift_system_action_changes_socd() {
     let mut run = Run::boot();
-    run.pad.cfg.edit_profile(|p| p.shift.set(keys::LEFT, pad_config::KeyAction::SocdCycle).unwrap());
+    run.pad.cfg.edit_profile(|p| p.shift.set(keys::LEFT, padii_config::KeyAction::SocdCycle).unwrap());
     run.pad.post();
     let generation_set = run.pad.config().generation();
     run.play("none@10ms,key-fn@50ms,key-fn+key-left@100ms,none@100ms");

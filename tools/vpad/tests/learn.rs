@@ -6,10 +6,10 @@
 //! `/dev/raw-gadget` it says SKIP and passes.
 //!
 //! evdev: hid-input gives every one of the 48 pins a key code
-//! (`pad_identity::learn::evdev_code`): GPIO 0-15 are `BTN_GAMEPAD` +
+//! (`padii_identity::learn::evdev_code`): GPIO 0-15 are `BTN_GAMEPAD` +
 //! n, GPIO 16-47 `BTN_TRIGGER_HAPPY1` + n - 16. All 48 are checked.
 //!
-//! hidraw: the wizard's own reader (`pad_learn::hidraw`) finds the node
+//! hidraw: the wizard's own reader (`padii_learn::hidraw`) finds the node
 //! by VID:PID in sysfs and reads the masks. hidraw nodes are root-only
 //! unless a rule or an ACL opens them; without access that part says
 //! SKIP (with the `setfacl` line) and the evdev part still runs.
@@ -17,8 +17,8 @@
 mod common;
 
 use common::*;
-use pad_identity::learn;
-use pad_learn::hidraw::{self, Device};
+use padii_identity::learn;
+use padii_learn::hidraw::{self, Device};
 use std::time::{Duration, Instant};
 
 #[test]

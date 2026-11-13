@@ -4,9 +4,9 @@
 //! driver to detach (none binds to it).
 
 use super::note;
-use pad_proto::ep0::Ep0Op;
-use pad_proto::frame::{Assembled, Header, MAX_FRAME_LEN, Packets, Reassembler};
-use pad_proto::{Incoming, Reply, Request, decode_reply_frame};
+use padii_proto::ep0::Ep0Op;
+use padii_proto::frame::{Assembled, Header, MAX_FRAME_LEN, Packets, Reassembler};
+use padii_proto::{Incoming, Reply, Request, decode_reply_frame};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -203,8 +203,8 @@ pub fn reply(f: &[u8]) -> Reply<'_> {
 /// access the MS OS 2.0 request stalls, and `Hello` (without the
 /// vendor interface capability), `Status` and `ListProfiles` answer on
 /// EP0.
-pub fn check_ep0_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
-    use pad_proto::msg::*;
+pub fn check_ep0_channel(usb: &Path, d: &padii_identity::Descriptors, test: &str) {
+    use padii_proto::msg::*;
 
     assert_eq!(d.channel_interface(), None, "the identity has no vendor interface");
     let count: usize = fs::read_to_string(usb.join("bNumInterfaces")).unwrap().trim().parse().unwrap();
@@ -218,16 +218,16 @@ pub fn check_ep0_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) 
     let mut buf = vec![0u8; 256];
     let set = dev.control(
         0xC0,
-        pad_identity::channel::MS_OS_20_VENDOR_CODE,
+        padii_identity::channel::MS_OS_20_VENDOR_CODE,
         0,
-        pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX,
+        padii_identity::channel::MS_OS_20_DESCRIPTOR_INDEX,
         &mut buf,
     );
     assert!(set.is_err(), "no MS OS 2.0 set: {set:02x?}");
 
     let f = dev.ep0(Ep0Op::Hello(Hello { nonce: 0x0BAD }), &[]).expect("EP0 Hello");
     let Reply::Hello(h) = reply(&f) else { panic!("EP0 Hello: {f:02x?}") };
-    assert_eq!((h.magic, h.major, h.nonce), (pad_proto::HELLO_MAGIC, pad_proto::MAJOR, 0x0BAD));
+    assert_eq!((h.magic, h.major, h.nonce), (padii_proto::HELLO_MAGIC, padii_proto::MAJOR, 0x0BAD));
     assert!(!h.capabilities.has(Cap::VendorInterface), "no vendor interface capability");
     let Reply::Status(_) = reply(&dev.ep0(Ep0Op::Status, &[]).expect("EP0 Status")) else { panic!() };
     let Reply::ListProfiles(l) = reply(&dev.ep0(Ep0Op::ListProfiles(ListProfiles { first: 0 }), &[]).unwrap()) else {
@@ -246,9 +246,9 @@ pub fn check_ep0_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) 
 /// access, the BOS and the MS OS 2.0 set, `Hello` and `Status` on EP0,
 /// and on the vendor interface `Hello`, `GetSection(Model)` and a profile
 /// written with `Begin`/`Put`/`Apply` and saved.
-pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
-    use pad_config::*;
-    use pad_proto::msg::*;
+pub fn check_channel(usb: &Path, d: &padii_identity::Descriptors, test: &str) {
+    use padii_config::*;
+    use padii_proto::msg::*;
 
     let at = d.channel_interface().expect("the identity has the vendor interface") as u8;
     let count: usize = fs::read_to_string(usb.join("bNumInterfaces")).unwrap().trim().parse().unwrap();
@@ -270,9 +270,9 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
     let got = dev
         .control(
             0xC0,
-            pad_identity::channel::MS_OS_20_VENDOR_CODE,
+            padii_identity::channel::MS_OS_20_VENDOR_CODE,
             0,
-            pad_identity::channel::MS_OS_20_DESCRIPTOR_INDEX,
+            padii_identity::channel::MS_OS_20_DESCRIPTOR_INDEX,
             &mut buf,
         )
         .expect("the MS OS 2.0 set");
@@ -281,7 +281,7 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
     // EP0: Hello and Status.
     let f = dev.ep0(Ep0Op::Hello(Hello { nonce: 0x0BAD }), &[]).expect("EP0 Hello");
     let Reply::Hello(h) = reply(&f) else { panic!("EP0 Hello: {f:02x?}") };
-    assert_eq!((h.magic, h.major, h.nonce), (pad_proto::HELLO_MAGIC, pad_proto::MAJOR, 0x0BAD));
+    assert_eq!((h.magic, h.major, h.nonce), (padii_proto::HELLO_MAGIC, padii_proto::MAJOR, 0x0BAD));
     assert!(h.capabilities.has(Cap::VendorInterface));
     let Reply::Status(s) = reply(&dev.ep0(Ep0Op::Status, &[]).expect("EP0 Status")) else { panic!() };
     let generation = s.config_gen;
@@ -289,8 +289,8 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
 
     // The vendor interface: Hello, then requests with its token.
     dev.claim(at.into()).expect("claim the vendor interface");
-    let ep_in = pad_identity::channel::EP_IN;
-    let ep_out = pad_identity::channel::EP_OUT;
+    let ep_in = padii_identity::channel::EP_IN;
+    let ep_out = padii_identity::channel::EP_OUT;
     let mut events = 0;
     let f = dev.request(ep_in, ep_out, Header::request(0, 0), &Request::Hello(Hello { nonce: 7 }), &mut events);
     let Reply::Hello(h) = reply(&f) else { panic!() };
@@ -303,7 +303,7 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
 
     // GetSection(Model): the model data, in parts.
     let mut model = vec![0u8; 4096];
-    let mut r = pad_proto::SectionReader::new(SectionRef::Model, &mut model);
+    let mut r = padii_proto::SectionReader::new(SectionRef::Model, &mut model);
     let mut parts = 0;
     while let Some(g) = r.next() {
         let f = ask(&Request::GetSection(g));
@@ -335,7 +335,7 @@ pub fn check_channel(usb: &Path, d: &pad_identity::Descriptors, test: &str) {
             assert_eq!(done(&ask(&Request::Put(p))).staged, Some(all.len() as u16));
         }
     }
-    done(&ask(&Request::Apply(Apply { len: all.len() as u32, crc: pad_proto::crc32(&all) })));
+    done(&ask(&Request::Apply(Apply { len: all.len() as u32, crc: padii_proto::crc32(&all) })));
     done(&ask(&Request::Save(Save { force: None })));
 
     // EP0 reads what the vendor interface wrote.

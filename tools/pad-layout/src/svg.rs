@@ -10,7 +10,7 @@
 //! in a page whose `<html>` has the class `dark` (the site's dark theme),
 //! the style block switches to dark colours.
 
-use pad_boards::{Face, KEY_NAMES, Key, KeyId, Model, Shape, Status};
+use padii_boards::{Face, KEY_NAMES, Key, KeyId, Model, Shape, Status};
 use std::fmt::Write as _;
 
 /// The width of the drawing, in px. The plate fills it, less [`PAD`] on

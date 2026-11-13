@@ -44,9 +44,9 @@ impl DrawTarget for Mono {
     }
 }
 
-/// The per-pixel drawing of [`pad_screen::Canvas`]: the preview draws
+/// The per-pixel drawing of [`padii_screen::Canvas`]: the preview draws
 /// the reference path, the pad its frame buffer's page bytes.
-impl pad_screen::Canvas for Mono {}
+impl padii_screen::Canvas for Mono {}
 
 /// An RGB canvas, for the scaled images and the overview.
 pub struct Rgb {

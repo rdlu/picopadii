@@ -1,4 +1,4 @@
-//! The secrets on core 1 (2026-11-04; pad-proto's `secret`): the data
+//! The secrets on core 1 (2026-11-04; padii-proto's `secret`): the data
 //! that a local signer needs, put by the user over the channel.
 //!
 //! **Where it is.** One value of the settings storage per kind, under a
@@ -17,19 +17,19 @@
 //! Pure: no hardware types. The host tests include this file.
 
 use super::{Error, Storage, storage_code};
-use pad_config::crc::crc32;
-use pad_proto::error::Code;
-use pad_proto::secret::{SecretKind, SecretStatusReply};
+use padii_config::crc::crc32;
+use padii_proto::error::Code;
+use padii_proto::secret::{SecretKind, SecretStatusReply};
 
 /// The longest secret of any kind.
-pub const MAX_SECRET_LEN: usize = pad_proto::secret::XSM3_LEN;
-const _: () = assert!(MAX_SECRET_LEN <= pad_store::MAX_VALUE);
+pub const MAX_SECRET_LEN: usize = padii_proto::secret::XSM3_LEN;
+const _: () = assert!(MAX_SECRET_LEN <= padii_store::MAX_VALUE);
 
 /// The storage key of a kind's secret: `0x0100` and the kind's code.
 /// Never a config key (those are `u8`) and never the storage test's
 /// `0xFFFE`.
-pub const fn store_key(kind: SecretKind) -> pad_store::Key {
-    0x0100 + kind.code() as pad_store::Key
+pub const fn store_key(kind: SecretKind) -> padii_store::Key {
+    0x0100 + kind.code() as padii_store::Key
 }
 
 /// What the signer of a kind did in this boot, for `SecretStatus`. The
@@ -41,7 +41,7 @@ pub struct SignerStats {
     pub in_use: bool,
     pub answered: u32,
     pub refused: u32,
-    /// The kind's code of the last refusal (`pad_proto::secret`).
+    /// The kind's code of the last refusal (`padii_proto::secret`).
     pub last_refusal: Option<u8>,
     /// The longest step's compute, in µs.
     pub longest_us: Option<u32>,
@@ -73,7 +73,7 @@ pub async fn load<'b, S: Storage>(
     storage: &mut S,
     kind: SecretKind,
     out: &'b mut [u8; MAX_SECRET_LEN],
-) -> Result<Option<&'b [u8]>, pad_store::Error> {
+) -> Result<Option<&'b [u8]>, padii_store::Error> {
     let n = storage.load(store_key(kind), out).await?;
     Ok(n.filter(|n| *n == kind.byte_len()).map(|n| &out[..n]))
 }

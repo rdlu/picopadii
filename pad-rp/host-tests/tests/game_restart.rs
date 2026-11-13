@@ -55,19 +55,19 @@ fn the_game_slot_is_active_after_a_restart() {
     let s = pad.status();
     assert_ne!(s.flags & status_flags::GAME_SLOT, 0, "Status shows the game slot");
     assert_ne!(s.flags & status_flags::UNSAVED, 0, "the active profile's change stays unsaved");
-    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, pad_core::SocdMode::FirstWins, "the game slot runs");
-    assert_eq!(pad.cfg.profile.settings.socd, pad_core::SocdMode::Neutral, "the active profile under it");
+    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, padii_core::SocdMode::FirstWins, "the game slot runs");
+    assert_eq!(pad.cfg.profile.settings.socd, padii_core::SocdMode::Neutral, "the active profile under it");
     // The host reads the same game slot back.
     let t = pad.hello();
     let mut seq = 0;
     let bytes = pad.section(t, &mut seq, SectionRef::GameSlot);
     let back: ProfileRecord = decode_section(&bytes).unwrap();
-    assert_eq!(back.resolve(Slot::Game, &MODEL).unwrap().settings.socd, pad_core::SocdMode::FirstWins);
+    assert_eq!(back.resolve(Slot::Game, &MODEL).unwrap().settings.socd, padii_core::SocdMode::FirstWins);
     // ClearGameSlot after the restart: the active profile runs.
     seq += 1;
     pad.done(t, seq, &Request::ClearGameSlot(ClearGameSlot {}));
     assert_eq!(pad.status().flags & status_flags::GAME_SLOT, 0);
-    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, pad_core::SocdMode::Neutral);
+    assert_eq!(pad.svc.runtime(&pad.cfg, &ENV).settings.socd, padii_core::SocdMode::Neutral);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! A profile's content (pad-config's `ProfileRecord`, the section
+//! A profile's content (padii-config's `ProfileRecord`, the section
 //! `[2, slot]`) for `padctl get profile` and `padctl set profile`.
 //!
 //! **The slot** is 0-based, as on the wire and in the global
@@ -35,18 +35,18 @@
 
 use crate::global::{Line, Saved, SetOptions, bool_of, explain, model_of, stored_mode, write_all_and_save};
 use crate::leds;
-use pad_boards::{Board, Model};
-use pad_client::{Client, Ep0, PadInfo};
-use pad_proto::NameLimit;
-use pad_proto::msg::SectionRef;
-use pad_proto::pad_config::{
+use padii_boards::{Board, Model};
+use padii_client::{Client, Ep0, PadInfo};
+use padii_proto::NameLimit;
+use padii_proto::msg::SectionRef;
+use padii_proto::padii_config::{
     AddedSticks, DpadModeCode, KeyAction, MAX_ADDED_DEAD_ZONE, MAX_PROFILE_LEN, MAX_PROFILES, MAX_RUMBLE_SPEED,
     Profile, ProfileRecord, Rumble, SocdCode, decode_section, encode_section, factory_default,
 };
-use pad_proto::pad_config::{IdList, KeySet, MAX_MAP_KEYS};
-use pad_proto::pad_config::{MAX_META_LEN, PROFILE_NAME_CHARS, PROFILE_NAME_LEN, ProfileMeta, ProfileMetaRecord};
-use pad_proto::pad_config::{OldLedRef, SectionId, Slot, WireText, char_count};
-use pad_proto::session::Seq;
+use padii_proto::padii_config::{IdList, KeySet, MAX_MAP_KEYS};
+use padii_proto::padii_config::{MAX_META_LEN, PROFILE_NAME_CHARS, PROFILE_NAME_LEN, ProfileMeta, ProfileMetaRecord};
+use padii_proto::padii_config::{OldLedRef, SectionId, Slot, WireText, char_count};
+use padii_proto::session::Seq;
 
 /// The fields `set profile` changes. `name` is in the meta record, the
 /// others in the profile record.
@@ -97,7 +97,7 @@ pub fn encode(rec: &ProfileRecord) -> Result<Vec<u8>, String> {
     Ok(b[..n].to_vec())
 }
 
-/// pad-config's validation, as the pad's `Apply` does it (the LED preset
+/// padii-config's validation, as the pad's `Apply` does it (the LED preset
 /// slots aside: those `Apply` checks against the pad's presets).
 pub fn validate(rec: &ProfileRecord, n: u8, board: &Board, model: &Model) -> Result<Profile, String> {
     rec.resolve(Slot::Stored(n), model).map_err(|e| format!("{}", e.named(board)))
@@ -294,8 +294,8 @@ pub fn set(rec: &mut ProfileRecord, assignment: &str) -> Result<(), String> {
 /// `ListProfiles`' entries, one line each: the slot, the name, the
 /// cycle flag, the content hash and the hashes of the images and the
 /// macros (`-`: none).
-pub fn show_list(entries: &[pad_proto::msg::ProfileEntry]) -> String {
-    use pad_proto::pad_config::WireText;
+pub fn show_list(entries: &[padii_proto::msg::ProfileEntry]) -> String {
+    use padii_proto::padii_config::WireText;
     let mut out = String::new();
     let h = |v: Option<u32>| v.map_or_else(|| "-".to_string(), |h| format!("{h:#010x}"));
     for e in entries {
@@ -324,7 +324,7 @@ pub fn show_list(entries: &[pad_proto::msg::ProfileEntry]) -> String {
 /// The map's and the shift layer's entries, one line each:
 /// `map: b1=south b2=east ...`.
 pub fn key_lines(rec: &ProfileRecord) -> Vec<String> {
-    let entries = |m: &mut dyn Iterator<Item = (pad_boards::KeyId, &KeyAction)>| {
+    let entries = |m: &mut dyn Iterator<Item = (padii_boards::KeyId, &KeyAction)>| {
         let v: Vec<String> = m.map(|(k, a)| format!("{}={}", crate::key_colours::key_name(k), a.key())).collect();
         if v.is_empty() { "none".to_string() } else { v.join(" ") }
     };
@@ -539,7 +539,7 @@ pub struct NameOutcome {
     pub written: bool,
 }
 
-/// `set profile`: read slot `n`, apply `edits`, validate with pad-config,
+/// `set profile`: read slot `n`, apply `edits`, validate with padii-config,
 /// write it in one transaction, save (per `opts`), read it back. Nothing
 /// is sent when an edit or the validation fails. An empty slot is
 /// refused unless `create` (`--new`): then the model's factory profile

@@ -4,7 +4,7 @@
 //! file.
 
 use crate::mode::Mode;
-use pad_config::Added;
+use padii_config::Added;
 
 /// The longest report: a full-speed interrupt packet.
 pub const PACKET_LEN: usize = 64;

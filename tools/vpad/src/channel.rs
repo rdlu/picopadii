@@ -15,19 +15,19 @@
 use crate::gadget::Shared;
 use crate::pad::Pad;
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
-use pad_core::Frame;
-use pad_proto::{Code, ImagePart};
 use pad_rp_host_tests::channel::{FrontLock, RamImages, Storage};
 use pad_rp_host_tests::front::{Front, Now};
 use pad_rp_host_tests::mode::Mode;
-use pad_store::{REGION_LEN, RP2040_REGION, SECTOR, Store};
+use padii_core::Frame;
+use padii_proto::{Code, ImagePart};
+use padii_store::{REGION_LEN, RP2040_REGION, SECTOR, Store};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-pub use pad_proto::ep0::Setup;
-pub use pad_proto::frame::MAX_FRAME_LEN;
+pub use padii_proto::ep0::Setup;
+pub use padii_proto::frame::MAX_FRAME_LEN;
 
 /// The channel's USB side, shared by the gadget's threads.
 #[derive(Clone)]
@@ -140,16 +140,16 @@ fn worker(mut pad: Pad, start: Instant, wake: Receiver<()>, shared: Shared, seen
 pub(crate) struct RamStore(pub(crate) Store<RamFlash>, pub(crate) Box<RamImages>);
 
 impl Storage for RamStore {
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
         self.0.load(key, out).await
     }
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
         self.0.store(key, bytes).await
     }
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error> {
         self.0.remove(key).await
     }
-    async fn format(&mut self) -> Result<(), pad_store::Error> {
+    async fn format(&mut self) -> Result<(), padii_store::Error> {
         self.1.erase_all();
         self.0.format().await
     }
@@ -162,7 +162,7 @@ impl Storage for RamStore {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.1.write(slot, parts)
     }
-    fn usage(&mut self) -> Option<pad_store::Usage> {
+    fn usage(&mut self) -> Option<padii_store::Usage> {
         self.0.usage()
     }
     // The variants area (2026-11-11), in RAM.
@@ -179,7 +179,7 @@ impl Storage for RamStore {
     fn variant_len(&mut self, id: u8) -> Option<u16> {
         Some(self.1.variants.len(id))
     }
-    fn variant_usage(&mut self) -> Option<(pad_store::Usage, u16)> {
+    fn variant_usage(&mut self) -> Option<(padii_store::Usage, u16)> {
         Some(self.1.variants.usage())
     }
 }

@@ -1,17 +1,17 @@
 //! The macros on core 0 (M7 phase 2, design §6.4): the macro keys in the
 //! runtime, the running profile's macros from the channel's service, and
 //! core 0's passes with them (`config::Runtime::apply`, as `main.rs`
-//! takes a runtime). The timing rules are pad-core's golden tests; here
+//! takes a runtime). The timing rules are padii-core's golden tests; here
 //! the route from the config to the player.
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
-use pad_core::{Buttons, Dpad, Frame, MacroSet, PinSample, Pipeline, SocdMode, SystemKeys};
+use padii_config::crc::crc32;
+use padii_core::{Buttons, Dpad, Frame, MacroSet, PinSample, Pipeline, SocdMode, SystemKeys};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -19,7 +19,7 @@ fn ok(f: &[u8]) {
     assert!(matches!(reply(f), Reply::Done { .. }), "{:?}", reply(f));
 }
 
-fn gpio(k: pad_boards::KeyId) -> usize {
+fn gpio(k: padii_boards::KeyId) -> usize {
     usize::from(MODEL.key(k).unwrap().gpio)
 }
 
@@ -40,8 +40,8 @@ fn set_of(bytes: &[u8]) -> MacroSet {
 struct Loop {
     pipeline: Pipeline,
     sys: SystemKeys,
-    pin_map: pad_core::PinMap,
-    shift_map: pad_core::PinMap,
+    pin_map: padii_core::PinMap,
+    shift_map: padii_core::PinMap,
 }
 
 impl Loop {
@@ -98,7 +98,7 @@ fn the_macro_keys_of_the_map_and_the_shift_layer() {
     // B3: a shift entry that is a button takes the macro away there.
     assert_eq!((k.game(gpio(keys::B3)), k.shift(gpio(keys::B3))), (Some(4), None));
     // Learn mode: no map, no macro keys.
-    assert_eq!(cfg.runtime(&MODEL, Mode::Learn).macro_keys, pad_core::MacroKeys::NONE);
+    assert_eq!(cfg.runtime(&MODEL, Mode::Learn).macro_keys, padii_core::MacroKeys::NONE);
 }
 
 #[test]

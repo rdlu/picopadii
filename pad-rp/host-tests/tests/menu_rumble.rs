@@ -4,8 +4,6 @@
 //! edit, previewed on the lights; the warning mark at a brightness of 1 %
 //! to 19 %, not at 0, not from 20 %, not in zen.
 
-use pad_boards::KeyId;
-use pad_config::{BlinkBy, Rgb, Rumble, RumbleColour, RumbleEffect, SolidColour};
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
@@ -13,6 +11,8 @@ use pad_rp_host_tests::lights_input::RumblePreview;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
+use padii_config::{BlinkBy, Rgb, Rumble, RumbleColour, RumbleEffect, SolidColour};
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 
@@ -64,7 +64,7 @@ fn solid(c: SolidColour) -> RumbleColour {
     RumbleColour::Solid(c.code())
 }
 
-/// The Effect list (owner, 2026-10-29): pad-config's effects in their
+/// The Effect list (owner, 2026-10-29): padii-config's effects in their
 /// order, with the blink by rate and by depth after Blink.
 #[test]
 fn the_effect_list() {

@@ -1,11 +1,11 @@
 //! `macros get|put|clear SLOT|game [FILE]`: the macros' sections
-//! (2026-11-10) as files. The file holds the section's CBOR (pad-config's
+//! (2026-11-10) as files. The file holds the section's CBOR (padii-config's
 //! `MacrosRecord`). The pad checks a write at `Apply`. A slot's are
 //! unsaved until `padctl save`; the game slot's stay in RAM.
 
-use pad_proto::StatusReply;
-use pad_proto::msg::SectionRef;
-use pad_proto::pad_config::{Again, MacrosRecord, Step, decode_section};
+use padii_proto::StatusReply;
+use padii_proto::msg::SectionRef;
+use padii_proto::padii_config::{Again, MacrosRecord, Step, decode_section};
 
 /// The section of `SLOT|game`.
 pub fn section(target: &str) -> Result<SectionRef, String> {
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn the_fireball_as_text() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/pad-proto/tests/fixtures/macros-fireball.cbor");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/padii-proto/tests/fixtures/macros-fireball.cbor");
         let l = lines(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(
             l,

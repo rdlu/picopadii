@@ -4,7 +4,7 @@
 //! enumeration of a Switch Pro device (`057e:2009`), the task runs the
 //! Switch handshake by itself: [`SWITCH`](super::SWITCH) (a
 //! [`SwitchHost`](crate::host_switch::SwitchHost), with the pure state
-//! machine of `pad-identity`) says what to do after each poll:
+//! machine of `padii-identity`) says what to do after each poll:
 //! a string read on EP0 or an OUT report. It decodes each full
 //! report into the record that the channel's `HostSwitch` reads. The
 //! channel sets the rumble there; the task sends it as report `0x10`.
@@ -15,8 +15,8 @@ use super::{now_ms, proxy, record, switch};
 use crate::host_record::{ControlRequest, Endpoint, control_reply};
 use crate::{relay, stall};
 use embassy_usb::driver::host::PipeError;
-use pad_identity::switch_pro::host::{Out as SwitchOut, STRING_LEN};
-use pad_proto::host::{HostControlData, HostControlReply, HostControlResult, HostSendResult, MAX_HOST_CONTROL_IN};
+use padii_identity::switch_pro::host::{Out as SwitchOut, STRING_LEN};
+use padii_proto::host::{HostControlData, HostControlReply, HostControlResult, HostSendResult, MAX_HOST_CONTROL_IN};
 
 /// The most Switch host steps after one poll: the string reads and the
 /// steps that need no reply go at once; a step with a reply waits for the
@@ -84,5 +84,5 @@ pub(super) async fn drive_switch(mut out: Option<&mut (OutPipe, Endpoint)>, mut 
 /// 0x40 as a Switch 1 (2026-11-11, the capture round, stage 1).
 pub(super) fn string_request(n: u8) -> ControlRequest {
     let [l, h] = STRING_LEN.to_le_bytes();
-    ControlRequest { setup: [0x80, 0x06, n, 0x03, 0x09, 0x04, l, h], data: pad_proto::HostReport::new() }
+    ControlRequest { setup: [0x80, 0x06, n, 0x03, 0x09, 0x04, l, h], data: padii_proto::HostReport::new() }
 }

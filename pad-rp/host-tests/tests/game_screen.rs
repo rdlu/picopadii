@@ -1,16 +1,16 @@
 //! The game screen's sections on the channel (2026-11-06, design
 //! §6.8.8): a stored slot's go to the image region at `Apply`, outside
 //! `Save` and `Revert`; the game slot's stay in RAM. The labels and the
-//! screen part are pad-proto's golden fixtures.
+//! screen part are padii-proto's golden fixtures.
 mod pad;
 
 use pad::*;
-use pad_config::crc::crc32;
-use pad_config::images::{ActionPlace, ActionRecord, LabelsRecord, encode_labels};
+use padii_config::crc::crc32;
+use padii_config::images::{ActionPlace, ActionRecord, LabelsRecord, encode_labels};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -134,9 +134,9 @@ fn bad_images_are_refused() {
     let font = labels(Some(9), &[]);
     let half = labels(None, &[ActionRecord { x: Some(3), ..ActionRecord::new(Some(0), Flow, "A", "") }]);
     let screen = {
-        let r = pad_config::ScreenRecord { icon_10: Some(&[0; 19]), ..Default::default() };
+        let r = padii_config::ScreenRecord { icon_10: Some(&[0; 19]), ..Default::default() };
         let mut b = [0u8; 64];
-        let n = pad_config::images::encode_screen(&r, &mut b).unwrap();
+        let n = padii_config::images::encode_screen(&r, &mut b).unwrap();
         b[..n].to_vec()
     };
     // The section, its bytes, the code, the path and the text.
@@ -199,7 +199,7 @@ fn the_game_slots_images_are_in_ram() {
     let s = pad.status();
     assert_eq!((s.game_labels_hash, s.game_screen_hash, s.game_splash_hash), (Some(crc32(&l)), None, Some(crc32(&sp))));
     assert_eq!(pad.section(t, &mut seq, SectionRef::GameSplash), sp);
-    assert_eq!(pad.svc.game_images().part(pad_config::ImagePart::Labels), &l[..]);
+    assert_eq!(pad.svc.game_images().part(padii_config::ImagePart::Labels), &l[..]);
     seq += 1;
     pad.done(t, seq, &Request::ClearGameSlot(ClearGameSlot {}));
     let s = pad.status();
@@ -229,18 +229,18 @@ fn a_cleared_slot_loses_its_images_at_the_save() {
     pad.transaction(t, &mut seq, &[(SectionRef::Labels(3), &l)], false);
     seq += 1;
     pad.done(t, seq, &Request::ClearProfile(ClearProfile { slot: 3 }));
-    assert_eq!(pad.flash.2.hash(3, pad_config::ImagePart::Labels), Some(crc32(&l)), "kept until the Save");
+    assert_eq!(pad.flash.2.hash(3, padii_config::ImagePart::Labels), Some(crc32(&l)), "kept until the Save");
     seq += 1;
     pad.done(t, seq, &Request::Save(Save { force: None }));
-    assert_eq!(pad.flash.2.hash(3, pad_config::ImagePart::Labels), None);
+    assert_eq!(pad.flash.2.hash(3, padii_config::ImagePart::Labels), None);
 
     // A new slot with images, then Revert: the slot and its images go.
     let p = record(&profile_rec(SocdCode::FirstWins));
     pad.transaction(t, &mut seq, &[(SectionRef::Profile(7), &p), (SectionRef::Labels(7), &l)], false);
-    assert_eq!(pad.flash.2.hash(7, pad_config::ImagePart::Labels), Some(crc32(&l)));
+    assert_eq!(pad.flash.2.hash(7, padii_config::ImagePart::Labels), Some(crc32(&l)));
     seq += 1;
     pad.done(t, seq, &Request::Revert(Revert {}));
-    assert_eq!(pad.flash.2.hash(7, pad_config::ImagePart::Labels), None);
+    assert_eq!(pad.flash.2.hash(7, padii_config::ImagePart::Labels), None);
     assert!(pad.profiles().iter().all(|e| e.slot != 7));
 }
 
@@ -297,7 +297,7 @@ fn the_factory_reset_erases_the_images() {
     let e = pad.error(t, seq, &Request::FactoryReset(FactoryReset { confirm_token: None }));
     seq += 1;
     pad.done(t, seq, &Request::FactoryReset(FactoryReset { confirm_token: e.confirm_token }));
-    assert_eq!(pad.flash.2.hash(0, pad_config::ImagePart::Labels), None);
+    assert_eq!(pad.flash.2.hash(0, padii_config::ImagePart::Labels), None);
 }
 
 // --- round 1's findings (2026-11-06) ------------------------------------------
@@ -365,7 +365,7 @@ fn a_new_game_slot_profile_clears_the_old_images() {
     // A new profile alone: no images.
     pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p)], false);
     assert_eq!(game(&mut pad), (None, None, None));
-    assert!(pad.svc.game_images().part(pad_config::ImagePart::Labels).is_empty());
+    assert!(pad.svc.game_images().part(padii_config::ImagePart::Labels).is_empty());
     // A refused Apply changes nothing.
     pad.transaction(t, &mut seq, &[(SectionRef::GameLabels, &l)], false);
     let f = pad.transaction(t, &mut seq, &[(SectionRef::GameSlot, &p), (SectionRef::GameSplash, &[1, 2, 3])], false);

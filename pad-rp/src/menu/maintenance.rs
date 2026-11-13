@@ -17,7 +17,7 @@
 //!   back key goes back to the list (its cursor stays on Maintenance).
 //! - **An entry's page**: a back key goes back to the submenu, its
 //!   cursor on that entry.
-//!   - Stats, Credits (`pad_screen::menu::about`): Up/Down scroll a row
+//!   - Stats, Credits (`padii_screen::menu::about`): Up/Down scroll a row
 //!     (with the auto-repeat), L2/R2 [`super::VISIBLE`] rows; both stop
 //!     at the ends ([`Ctx::about_last`]). No key changes a setting.
 //!   - Capture: Start arms a capture of the next plug-in (the arm
@@ -36,7 +36,7 @@
 use super::{Dir, Entry, MenuPage, Opens, VISIBLE, confirms, dir, goes_back, index_of, opens, page, page_key, step};
 use crate::config::Config;
 use crate::layer::{Ctx, Layer, OK, Outcome, Page};
-use pad_boards::KeyId;
+use padii_boards::KeyId;
 
 /// How long Start is held to confirm BOOTSEL.
 pub const BOOTSEL_HOLD_MS: u64 = 2000;

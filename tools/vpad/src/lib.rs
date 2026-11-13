@@ -1,7 +1,7 @@
 //! The virtual pad (docs/process.md, tests layer 2).
 //!
 //! The Linux modules `dummy_hcd` and `raw_gadget` let this PC present a
-//! USB device to itself. This crate serves a `pad-identity` identity
+//! USB device to itself. This crate serves a `padii-identity` identity
 //! through `/dev/raw-gadget`, so the real host driver (xpad for XInput)
 //! binds to it, and a test reads the result through evdev.
 //!

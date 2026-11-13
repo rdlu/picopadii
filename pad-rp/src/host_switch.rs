@@ -1,7 +1,7 @@
 //! The Switch host's pure part (M6 part 3, 2026-11-07; design §10.3.2):
 //! which devices get the Switch handshake, the automatic handshake and the
 //! rumble that the channel sets, and the record as the channel's
-//! `HostSwitchReply`. The handshake itself is `pad_identity::switch_pro::
+//! `HostSwitchReply`. The handshake itself is `padii_identity::switch_pro::
 //! host::Host`. The host task (`host_port.rs`, core 1) owns one
 //! [`SwitchHost`] in a static; the config service reads it on the same
 //! core.
@@ -16,11 +16,11 @@
 use crate::carry::SwitchCarry;
 use crate::host_view::{GyroBar, gyro_rate};
 pub use crate::relay::HostState;
-use pad_config::Added;
-use pad_identity::switch_pro::Calibration;
-use pad_identity::switch_pro::host::{Host, Out, Phase, Stop};
-use pad_proto::host_switch::NEUTRAL_RUMBLE;
-use pad_proto::{HostReport, HostSwitch, HostSwitchReply, List, SwitchState, SwitchStop};
+use padii_config::Added;
+use padii_identity::switch_pro::Calibration;
+use padii_identity::switch_pro::host::{Host, Out, Phase, Stop};
+use padii_proto::host_switch::NEUTRAL_RUMBLE;
+use padii_proto::{HostReport, HostSwitch, HostSwitchReply, List, SwitchState, SwitchStop};
 
 /// The devices that get the Switch handshake: the Pro Controller's ID
 /// (the 8BitDo receivers in Switch mode use it too).
@@ -66,7 +66,7 @@ pub struct SwitchHost {
 
 /// The menu's Test page: a short buzz on A (owner, 2026-11-08), at 60 of
 /// 100 on both actuators.
-pub const BUZZ: [u8; 8] = pad_identity::switch_pro::rumble_bytes(60, 60);
+pub const BUZZ: [u8; 8] = padii_identity::switch_pro::rumble_bytes(60, 60);
 pub const BUZZ_MS: u32 = 300;
 
 /// The host port as the screen shows it at one time ([`SwitchHost::view`]).
@@ -304,7 +304,7 @@ impl SwitchHost {
     pub fn input(&mut self, report: &[u8], now: u32) -> bool {
         let Some(h) = self.host.as_mut().filter(|_| self.attached) else { return false };
         h.input(report, now);
-        let full = report.first() == Some(&pad_identity::switch_pro::input::FULL) && h.phase() == Phase::Streaming;
+        let full = report.first() == Some(&padii_identity::switch_pro::input::FULL) && h.phase() == Phase::Streaming;
         if full && let Some((f, _)) = h.last() {
             // The three IMU samples of the report (about 5 ms apart).
             let peak = f.imu.iter().map(|s| gyro_rate(s.gyro)).max().unwrap_or(0);
@@ -379,7 +379,7 @@ impl SwitchHost {
         let mut r = HostSwitchReply {
             state: Some(state),
             stop,
-            step: h.step().map(pad_identity::switch_pro::host::Step::code),
+            step: h.step().map(padii_identity::switch_pro::host::Step::code),
             attempts: c.attempts,
             mac: l.mac,
             firmware: l.info.map(|i| i.firmware),
@@ -424,11 +424,11 @@ pub struct RelayFacts {
 
 impl SwitchHost {
     /// The relay's part of the record at `now` (ms).
-    pub fn relay_record(&self, f: &RelayFacts, now: u32) -> pad_proto::HostRelay {
+    pub fn relay_record(&self, f: &RelayFacts, now: u32) -> padii_proto::HostRelay {
         let (relayed, neutral) = f.sent;
         let (rumble, rumbles) = self.relay_rumbles();
         let report = f.handed.filter(|h| h.report.is_some());
-        pad_proto::HostRelay {
+        padii_proto::HostRelay {
             added: Some(f.added),
             active: f.added == Added::Relay && f.switch_pro,
             fresh: report.is_some_and(|h| h.fresh(now).is_some()),

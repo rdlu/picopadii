@@ -1,8 +1,8 @@
 //! `padctl xsm3 status`: the status text. The parser's tests are in
-//! pad-client (`tests/key_file.rs`). No real key byte is in this file.
+//! padii-client (`tests/key_file.rs`). No real key byte is in this file.
 
-use pad_proto::secret::{SecretKind, SecretStatusReply};
 use padctl::secret::show;
+use padii_proto::secret::{SecretKind, SecretStatusReply};
 
 fn reply(stored: bool, in_use: bool, refusal: Option<u8>, answered: u32) -> SecretStatusReply {
     SecretStatusReply {

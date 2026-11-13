@@ -101,7 +101,7 @@ use embassy_usb::driver::EndpointIn as _;
 use embassy_usb::driver::EndpointOut as _;
 use embassy_usb::{Builder, UsbDevice};
 use mode::{MAX_REPORT, Mode};
-use pad_core::{Frame, PinSample, Pipeline, SystemKeys};
+use padii_core::{Frame, PinSample, Pipeline, SystemKeys};
 #[cfg(feature = "probe")]
 use panic_probe as _;
 use restart::bootsel;
@@ -172,9 +172,9 @@ async fn start(spawner: Spawner) {
     // The pad's effective name of this boot (2026-11-02): the splash and
     // the USB product string. Core 1's Hello follows a rename at once;
     // these two at the next plug-in.
-    static PAD_NAME: StaticCell<heapless::String<{ pad_config::EFFECTIVE_NAME_LEN }>> = StaticCell::new();
+    static PAD_NAME: StaticCell<heapless::String<{ padii_config::EFFECTIVE_NAME_LEN }>> = StaticCell::new();
     let pad_name: &'static str =
-        PAD_NAME.init(pad_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())).as_str();
+        PAD_NAME.init(padii_config::effective_name(&cfg.global.name, &board::MODEL, &storage::unique_id())).as_str();
     // The game slot runs again (decision 2026-10-29); the config service
     // checks its LED presets once the slot index is built.
     let game = handoff.as_ref().and_then(|h| handoff::game(h, &board::MODEL));
@@ -186,7 +186,7 @@ async fn start(spawner: Spawner) {
 
     // The last crash, for the crash page (design §6.8.7): read here,
     // before the USB starts and a host can read and clear it.
-    static CRASH_SHOWN: StaticCell<pad_core::crash::Record> = StaticCell::new();
+    static CRASH_SHOWN: StaticCell<padii_core::crash::Record> = StaticCell::new();
     let crash_shown = crash::peek().map(|r| &*CRASH_SHOWN.init(r));
 
     // Core 0: the inputs, from the board data. The keys pull the pins
@@ -453,7 +453,7 @@ async fn usb_task(mut usb: UsbDevice<'static, usb::UsbDriver>) -> ! {
 /// zen mode ([`zen`]). Turbo runs in the pipeline, after SOCD.
 ///
 /// The macros (M7, design §6.4) play in the pipeline, after the map
-/// (`pad_core::macros`): the macro keys come with the runtime, the
+/// (`padii_core::macros`): the macro keys come with the runtime, the
 /// macros on their own route (`config_service::take_macros`). The relay
 /// turns them off: the host gets the added controller's reports, never
 /// the pad's frame, so a macro there would show only on the pad's
@@ -655,14 +655,14 @@ async fn input_task(
         // host gets, so the snapshot counts the pulses (round 13); and
         // what only the macro gave, for the macro mark (design §6.8.1).
         let (tb, td) = pipeline.turbo_dropped();
-        let td = if pipeline.settings.dpad_mode == pad_core::DpadMode::Digital { td } else { pad_core::Dpad::NONE };
+        let td = if pipeline.settings.dpad_mode == padii_core::DpadMode::Digital { td } else { padii_core::Dpad::NONE };
         let (held, out) = ((frame.buttons | tb, frame.dpad | td), (frame.buttons, frame.dpad));
         let from_macro = pipeline.macro_only();
         snapshot::publish(|s| s.input(sample, held, out, from_macro, now));
         frame.buttons |= timing.sampled(sample);
         // Home (Guide) wakes a suspended host, and it stays in the
         // reports until the host has taken one with it (`wake.rs`).
-        let home = frame.buttons.contains(pad_core::Buttons::MODE);
+        let home = frame.buttons.contains(padii_core::Buttons::MODE);
         sticky_home.pass(home, pass.neutral);
         let ask = wake.pass(wake::bus(), home);
         match ask {
@@ -721,7 +721,7 @@ async fn input_task(
         // After the take: the pass that sees the Home report taken sends
         // the real state at once.
         if sticky_home.holds() {
-            frame.buttons |= pad_core::Buttons::MODE;
+            frame.buttons |= padii_core::Buttons::MODE;
         }
         let state = (Frame { counter: 0, ..frame }, sample);
         let changed = sent != Some(state);
@@ -774,7 +774,7 @@ async fn input_task(
                 in_flight = true;
                 // The Switch Pro's `81` reply has no state in it.
                 let has_state = mode != Mode::SwitchPro || switch_pro::has_state(&report);
-                sticky_home.armed(has_state && frame.buttons.contains(pad_core::Buttons::MODE));
+                sticky_home.armed(has_state && frame.buttons.contains(padii_core::Buttons::MODE));
             }
         }
         timing.pass_end();
@@ -800,7 +800,7 @@ fn macros_play(mode: Mode) -> bool {
 /// ([`switch_pro::output`]); its reply goes out before the next state
 /// report. The Switch 2 Pro: the rumble ([`switch2_pro::output`]; its
 /// commands come on the bulk interface). The Switch (HORI): the 8-byte output report, read and dropped
-/// (nothing is known to need an answer; `pad_identity::hori`). The PS3:
+/// (nothing is known to need an answer; `padii_identity::hori`). The PS3:
 /// read and dropped; its rumble comes as SET_REPORT on EP0 (`usb.rs`).
 /// No source shows whether the console uses this endpoint (design §5.4). The HID
 /// gamepad and the keyboard have no OUT endpoint (the keyboard LEDs come
@@ -822,7 +822,7 @@ async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
         if !matches!(mode, Mode::XInput | Mode::XInputPlus) {
             continue;
         }
-        if let Some(fb) = pad_identity::xinput::feedback(&buf[..n]) {
+        if let Some(fb) = padii_identity::xinput::feedback(&buf[..n]) {
             if let Some(r) = fb.rumble {
                 snapshot::publish(|s| s.rumble = r);
                 // The merge: to the added controller (`merge.rs`).

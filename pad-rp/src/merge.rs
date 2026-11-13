@@ -37,10 +37,10 @@
 
 use crate::relay::{self, FRESH_MS, SeqLock};
 use core::sync::atomic::{AtomicBool, Ordering};
-use pad_config::Added as AddedSetting;
-use pad_core::merge::Added;
-use pad_core::{Buttons, Dpad};
-use pad_identity::switch_pro::{IMU_LEN, NEUTRAL_RUMBLE, decode, rumble_bytes};
+use padii_config::Added as AddedSetting;
+use padii_core::merge::Added;
+use padii_core::{Buttons, Dpad};
+use padii_identity::switch_pro::{IMU_LEN, NEUTRAL_RUMBLE, decode, rumble_bytes};
 
 /// The IMU block's first byte in a full report.
 pub const IMU_FROM: usize = decode::IMU_AT;

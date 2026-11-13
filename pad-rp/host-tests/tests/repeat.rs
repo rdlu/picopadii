@@ -3,13 +3,13 @@
 //! each `REPEAT_EVERY_MS`, as the config service drives it (a tick each
 //! 20 ms, the held keys from the snapshot).
 
-use pad_boards::KeyId;
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::layer::*;
 use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::zen::Calm;
+use padii_boards::KeyId;
 
 const THEMES: [&str; 3] = ["modern-b", "tiny8", "dos"];
 

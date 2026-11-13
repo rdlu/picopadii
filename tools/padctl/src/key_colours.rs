@@ -3,7 +3,7 @@
 //!
 //! The form: entries split by `;`. An entry is `NAME:REST` or
 //! `NAME:REST,PRESSED`. `NAME` is `default` (every key that is not
-//! listed) or a key name of `pad_boards::KEY_NAMES` (`b1`, `l3b`, …). A
+//! listed) or a key name of `padii_boards::KEY_NAMES` (`b1`, `l3b`, …). A
 //! part is a colour and an optional brightness step after `/`:
 //!
 //! - the colour: `#RRGGBB` (or `0xRRGGBB`), `off` (`#000000`: the key is
@@ -19,9 +19,9 @@
 //! step darker when pressed; B1 is red, two steps darker when pressed
 //! (white from the default entry); B2 is dark at rest.
 
-use pad_boards::{KEY_NAMES, KeyId};
-use pad_proto::pad_config::leds::keys::{MAX_STEP, OFF};
-use pad_proto::pad_config::{KeyColours, KeyLed, KeyMap, MAX_KEY_COLOURS, Rgb};
+use padii_boards::{KEY_NAMES, KeyId};
+use padii_proto::padii_config::leds::keys::{MAX_STEP, OFF};
+use padii_proto::padii_config::{KeyColours, KeyLed, KeyMap, MAX_KEY_COLOURS, Rgb};
 
 /// The field 17 value of `text`.
 pub fn parse(text: &str) -> Result<KeyColours, String> {

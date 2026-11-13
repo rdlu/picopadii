@@ -1,6 +1,6 @@
 //! `padctl capture get` (2026-11-11): the text of a capture log. Both
 //! fixtures are by hand: `capture.bin` from the format table of
-//! pad-proto's `capture.rs`, `capture.txt` the lines that the table says.
+//! padii-proto's `capture.rs`, `capture.txt` the lines that the table says.
 
 use padctl::capture::text;
 
@@ -18,7 +18,7 @@ fn a_capture_reads_as_its_lines() {
 /// line after the first header line; the rest is the same.
 #[test]
 fn an_xsm3_capture_has_the_warning() {
-    use pad_proto::capture::{HEAD_LEN, HEADER_LEN, crc_start};
+    use padii_proto::capture::{HEAD_LEN, HEADER_LEN, crc_start};
     let mut bytes = fixture("capture.bin");
     assert!(!padctl::capture::is_xsm3(&bytes));
     bytes[6] = 0x01;

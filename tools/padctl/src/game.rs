@@ -16,12 +16,12 @@
 
 use crate::global::{explain, model_of};
 use crate::profile;
-use pad_boards::{Board, Model};
-use pad_client::{Client, Ep0, PadInfo, done_of};
-use pad_proto::Request;
-use pad_proto::msg::{Cap, ClearGameSlot, SectionRef};
-use pad_proto::pad_config::{ProfileRecord, Slot};
-use pad_proto::session::Seq;
+use padii_boards::{Board, Model};
+use padii_client::{Client, Ep0, PadInfo, done_of};
+use padii_proto::Request;
+use padii_proto::msg::{Cap, ClearGameSlot, SectionRef};
+use padii_proto::padii_config::{ProfileRecord, Slot};
+use padii_proto::session::Seq;
 
 /// Where the game slot comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub fn source(words: &[&str]) -> Result<Source, String> {
     }
 }
 
-/// pad-config's validation as the pad's `Apply` does it for the game
+/// padii-config's validation as the pad's `Apply` does it for the game
 /// slot (the LED preset slots aside: `Apply` checks those).
 pub fn validate(rec: &ProfileRecord, board: &Board, model: &Model) -> Result<(), String> {
     rec.resolve(Slot::Game, model).map(|_| ()).map_err(|e| format!("{}", e.named(board)))
@@ -103,7 +103,7 @@ pub fn clear<T: Ep0>(c: &mut Client<T>, info: &PadInfo, seq: &mut Seq) -> Result
     let f = c
         .call(info.token, seq, &Request::ClearGameSlot(ClearGameSlot {}))
         .map_err(|e| format!("ClearGameSlot: {}", explain(&e)))?;
-    done_of(&f, pad_proto::envelope::id::CLEAR_GAME_SLOT).map_err(|e| format!("ClearGameSlot: {}", explain(&e)))?;
+    done_of(&f, padii_proto::envelope::id::CLEAR_GAME_SLOT).map_err(|e| format!("ClearGameSlot: {}", explain(&e)))?;
     Ok(())
 }
 

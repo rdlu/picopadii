@@ -5,10 +5,10 @@ mod pad;
 
 use core::fmt::Write as _;
 use pad::*;
-use pad_core::crash::{Kind, MESSAGE_LEN, Record, short_path};
 use pad_rp_host_tests::stall::{
     self, BEAT_LIMIT_MS, CHANNEL_LIMIT_MS, CHECK_MS, Judge, Place, Report, STACK_PAINT, Seen, Stall,
 };
+use padii_core::crash::{Kind, MESSAGE_LEN, Record, short_path};
 
 /// Checks each [`CHECK_MS`] from `from` to `to` (inclusive) with `seen`
 /// (its beats moved by `beat` at each check); the first stall and when.

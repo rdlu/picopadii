@@ -38,7 +38,7 @@ impl Service {
     /// slot (`216`). This occurs when the preset was only in the overlay:
     /// a restart loses the overlay. The error names the field, for the
     /// log; `Ok` when the slot stays or none is set.
-    pub fn check_game_presets(&mut self) -> Result<(), pad_config::ConfigError> {
+    pub fn check_game_presets(&mut self) -> Result<(), padii_config::ConfigError> {
         let Some(g) = &self.game else { return Ok(()) };
         let r = g.check_presets(SectionId::GameSlot, |n| self.has_preset(n));
         if r.is_err() {

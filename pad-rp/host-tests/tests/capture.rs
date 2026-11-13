@@ -6,7 +6,7 @@
 mod pad;
 
 use pad::*;
-use pad_proto::{ArmCapture, CaptureData, ClearCapture, GetCapture};
+use padii_proto::{ArmCapture, CaptureData, ClearCapture, GetCapture};
 
 /// The pad's storage with a capture log on the flash.
 struct WithLog<'a, 'f> {
@@ -17,16 +17,16 @@ struct WithLog<'a, 'f> {
 }
 
 impl Storage for WithLog<'_, '_> {
-    async fn load(&mut self, key: pad_store::Key, out: &mut [u8]) -> Result<Option<usize>, pad_store::Error> {
+    async fn load(&mut self, key: padii_store::Key, out: &mut [u8]) -> Result<Option<usize>, padii_store::Error> {
         self.flash.load(key, out).await
     }
-    async fn save(&mut self, key: pad_store::Key, bytes: &[u8]) -> Result<(), pad_store::Error> {
+    async fn save(&mut self, key: padii_store::Key, bytes: &[u8]) -> Result<(), padii_store::Error> {
         self.flash.save(key, bytes).await
     }
-    async fn remove(&mut self, key: pad_store::Key) -> Result<(), pad_store::Error> {
+    async fn remove(&mut self, key: padii_store::Key) -> Result<(), padii_store::Error> {
         self.flash.remove(key).await
     }
-    async fn format(&mut self) -> Result<(), pad_store::Error> {
+    async fn format(&mut self) -> Result<(), padii_store::Error> {
         self.flash.format().await
     }
     async fn image(&mut self, slot: u8, part: ImagePart, out: &mut [u8]) -> Option<usize> {
@@ -38,7 +38,7 @@ impl Storage for WithLog<'_, '_> {
     async fn write_images(&mut self, slot: u8, parts: [Option<&[u8]>; 3]) -> Result<(), Code> {
         self.flash.write_images(slot, parts).await
     }
-    fn usage(&mut self) -> Option<pad_store::Usage> {
+    fn usage(&mut self) -> Option<padii_store::Usage> {
         self.flash.usage()
     }
     fn capture(&mut self) -> &[u8] {

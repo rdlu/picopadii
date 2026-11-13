@@ -6,7 +6,7 @@
 //! `padctl host control` (2026-11-07): the SETUP fields of a control
 //! transfer and its reply.
 
-use pad_proto::host::{
+use padii_proto::host::{
     HostControlReply, HostControlResult, HostEvent, HostEventKind, HostFailure, HostPortReply, HostSendReply,
     HostSendResult, MAX_HOST_CONTROL_IN, MAX_HOST_REPORT,
 };

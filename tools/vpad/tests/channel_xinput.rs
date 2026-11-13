@@ -22,7 +22,7 @@ fn xinput_channel_on_ep0() {
     let mut vpad = Vpad::start("xinput");
     let node = vpad.wait_node("045e", "028e", &before);
     let usb = check_device(&node);
-    let d = &pad_identity::xinput::DESCRIPTORS;
+    let d = &padii_identity::xinput::DESCRIPTORS;
     assert_eq!(d.interfaces.len(), 4, "the four interfaces of a wired 360 pad");
     assert_eq!(interface_driver(&usb, 0).as_deref(), Some("xpad"));
     for n in 1..d.interfaces.len() as u8 {
@@ -30,7 +30,7 @@ fn xinput_channel_on_ep0() {
     }
     // The passive mark, read in sysfs before any request.
     let serial = std::fs::read_to_string(usb.join("serial")).unwrap_or_default();
-    assert!(serial.trim().starts_with(pad_proto::usb::SERIAL_MARK), "serial {serial:?}");
+    assert!(serial.trim().starts_with(padii_proto::usb::SERIAL_MARK), "serial {serial:?}");
     check_ep0_channel(&usb, d, "xinput_channel_on_ep0");
     vpad.hold("quit");
 }

@@ -30,7 +30,7 @@ use embassy_rp::peripherals::PIO0;
 use embassy_time::{Instant, Timer};
 use embassy_usb::driver::host::{UsbHostAllocator, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType};
-use pad_proto::host::{HostFailure, HostSpeed, MAX_HOST_REPORT};
+use padii_proto::host::{HostFailure, HostSpeed, MAX_HOST_REPORT};
 use rp_pio_usb_host::PioUsbAllocator;
 
 /// How [`serve`] ended.

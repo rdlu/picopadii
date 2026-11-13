@@ -37,8 +37,8 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::Instant;
 use exchange::{Answer, Exchange, Out, Step};
-use pad_proto::secret::{SecretKind, XSM3_LEN};
-use pad_store::Store;
+use padii_proto::secret::{SecretKind, XSM3_LEN};
+use padii_store::Store;
 use static_cell::StaticCell;
 use xsm3::{Identity, KeyMaterial, Session};
 
@@ -93,7 +93,7 @@ pub async fn boot(store: &mut Store<StepFlash>, mode: Mode, uid: [u8; 8]) -> Opt
     let keys: &'static KeyMaterial = KEYS.init_with(|| material::key_material(bytes));
     let identity = Identity::new(exchange::serial_of(uid), VID, PID);
     EXCHANGE.lock(|e| e.borrow_mut().start(*identity.packet()));
-    info!("xsm3: the responder runs (CRC-32 of the key material {=u32:08x})", pad_config::crc::crc32(bytes));
+    info!("xsm3: the responder runs (CRC-32 of the key material {=u32:08x})", padii_config::crc::crc32(bytes));
     Some(Signer { keys, identity })
 }
 

@@ -13,7 +13,7 @@
 //!   service's static). Every clear of the game slot clears them, and the
 //!   restart hand-off does not carry them.
 //! - **The checks** (pass 1 of `Apply`, [`check_image`]): the labels
-//!   decode and pass pad-screen's `check_labels`; each image of the
+//!   decode and pass padii-screen's `check_labels`; each image of the
 //!   screen part has its length; the splash is 0 or 1024 bytes.
 //!
 //! The pad stores the bytes as the host sent them: the hash of a part is
@@ -21,12 +21,12 @@
 
 use super::{Config, Service, Staged, Storage, err_text, slot_ok};
 use crate::game_view::{action_place, label_font};
-use pad_config::crc::crc32;
-use pad_config::images::{self, MAX_ACTIONS, SPLASH_LEN};
-use pad_config::{ImagePart, MAX_PROFILES};
-use pad_proto::error::{Code, Error};
-use pad_proto::msg::SectionRef;
-use pad_screen::game::{Action, LabelError};
+use padii_config::crc::crc32;
+use padii_config::images::{self, MAX_ACTIONS, SPLASH_LEN};
+use padii_config::{ImagePart, MAX_PROFILES};
+use padii_proto::error::{Code, Error};
+use padii_proto::msg::SectionRef;
+use padii_screen::game::{Action, LabelError};
 
 /// The game slot's three sections, in RAM.
 pub struct GameImages {
@@ -117,24 +117,24 @@ impl<const N: usize> ClearAndCopy for heapless::Vec<u8, N> {
 }
 
 /// The path of a section in an error: `labels[3]`, `game.labels`.
-fn path(section: SectionRef, rest: core::fmt::Arguments<'_>) -> pad_proto::FieldPath {
+fn path(section: SectionRef, rest: core::fmt::Arguments<'_>) -> padii_proto::FieldPath {
     use core::fmt::Write as _;
-    let mut s = heapless::String::<{ pad_proto::error::PATH_LEN }>::new();
+    let mut s = heapless::String::<{ padii_proto::error::PATH_LEN }>::new();
     let _ = match section.image() {
         Some((part, Some(n))) => write!(s, "{}[{n}]", part.name()),
         Some((part, None)) => write!(s, "game.{}", part.name()),
         None => Ok(()),
     };
     let _ = s.write_fmt(rest);
-    pad_config::WireText::Ok(s)
+    padii_config::WireText::Ok(s)
 }
 
 /// An error with a text and the path of `section` (and `rest`).
 fn invalid(code: Code, section: SectionRef, rest: core::fmt::Arguments<'_>, text: core::fmt::Arguments<'_>) -> Error {
     use core::fmt::Write as _;
-    let mut t = heapless::String::<{ pad_proto::error::TEXT_LEN }>::new();
+    let mut t = heapless::String::<{ padii_proto::error::TEXT_LEN }>::new();
     let _ = t.write_fmt(text);
-    Error { text: Some(pad_config::WireText::Ok(t)), path: Some(path(section, rest)), ..Error::new(code) }
+    Error { text: Some(padii_config::WireText::Ok(t)), path: Some(path(section, rest)), ..Error::new(code) }
 }
 
 /// The index of the action that a label error names.
@@ -155,7 +155,7 @@ const fn error_action(e: LabelError) -> Option<u8> {
     }
 }
 
-/// The labels decode, and pass pad-screen's checks.
+/// The labels decode, and pass padii-screen's checks.
 fn check_labels(section: SectionRef, bytes: &[u8]) -> Result<(), Error> {
     let rec = images::decode_labels(bytes).map_err(|e| Error::from_codec(&e))?;
     let font = match rec.font_code() {
@@ -171,7 +171,7 @@ fn check_labels(section: SectionRef, bytes: &[u8]) -> Result<(), Error> {
         // At most MAX_ACTIONS: the decode refuses more.
         let _ = actions.push(Action { input: a.input, place: action_place(p), short: a.short, long: a.long });
     }
-    pad_screen::game::check_labels(font, &actions).map_err(|e| match error_action(e) {
+    padii_screen::game::check_labels(font, &actions).map_err(|e| match error_action(e) {
         Some(i) => invalid(Code::Invalid, section, format_args!(".actions[{i}]"), format_args!("{e:?}")),
         None => invalid(Code::Invalid, section, format_args!(""), format_args!("{e:?}")),
     })
@@ -208,7 +208,7 @@ pub(super) fn stored_hashes<S: Storage>(storage: &mut S, slot: u8) -> [Option<u3
 /// as the pad's (`images.rs`), with no flash.
 #[cfg(not(target_os = "none"))]
 pub struct RamImages {
-    slots: [[heapless::Vec<u8, { images::MAX_LABELS_LEN }>; 3]; pad_config::MAX_PROFILES],
+    slots: [[heapless::Vec<u8, { images::MAX_LABELS_LEN }>; 3]; padii_config::MAX_PROFILES],
     /// The writes and clears so far: a test sees the flash work.
     pub writes: u32,
     /// The variants area (2026-11-11), in RAM too.
@@ -217,10 +217,10 @@ pub struct RamImages {
 
 /// The variants area of the host tests and vpad, in RAM: at most
 /// [`RAM_VARIANTS`] variants, with the use of the pad's area
-/// (`pad_store::VARIANT_PAGES`).
+/// (`padii_store::VARIANT_PAGES`).
 #[cfg(not(target_os = "none"))]
 pub struct RamVariants {
-    variants: heapless::Vec<(u8, heapless::Vec<u8, { pad_store::MAX_VALUE }>), RAM_VARIANTS>,
+    variants: heapless::Vec<(u8, heapless::Vec<u8, { padii_store::MAX_VALUE }>), RAM_VARIANTS>,
     /// The saves and deletes so far.
     pub writes: u32,
 }
@@ -249,7 +249,7 @@ impl RamVariants {
     pub fn save(&mut self, id: u8, bytes: &[u8]) -> Result<(), Code> {
         let v = heapless::Vec::from_slice(bytes).map_err(|_| Code::BadLength)?;
         let others = self.variants.iter().filter(|(k, _)| *k != id).map(|(_, v)| v.len());
-        let u = pad_store::Usage::of_pages(pad_store::VARIANT_PAGES, others.chain([bytes.len()]));
+        let u = padii_store::Usage::of_pages(padii_store::VARIANT_PAGES, others.chain([bytes.len()]));
         if u.used > u.capacity {
             return Err(Code::StorageFull);
         }
@@ -268,8 +268,8 @@ impl RamVariants {
         self.get(id).map_or(0, |b| u16::try_from(b.len()).unwrap_or(u16::MAX))
     }
 
-    pub fn usage(&self) -> (pad_store::Usage, u16) {
-        let u = pad_store::Usage::of_pages(pad_store::VARIANT_PAGES, self.variants.iter().map(|(_, v)| v.len()));
+    pub fn usage(&self) -> (padii_store::Usage, u16) {
+        let u = padii_store::Usage::of_pages(padii_store::VARIANT_PAGES, self.variants.iter().map(|(_, v)| v.len()));
         // At most RAM_VARIANTS.
         (u, u16::try_from(self.variants.len()).unwrap_or(u16::MAX))
     }
@@ -286,7 +286,7 @@ impl Default for RamVariants {
 impl RamImages {
     pub const fn new() -> Self {
         Self {
-            slots: [const { [const { heapless::Vec::new() }; 3] }; pad_config::MAX_PROFILES],
+            slots: [const { [const { heapless::Vec::new() }; 3] }; padii_config::MAX_PROFILES],
             writes: 0,
             variants: RamVariants::new(),
         }

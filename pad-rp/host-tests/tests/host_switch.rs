@@ -1,17 +1,17 @@
 //! The Switch host's glue (2026-11-07, M6 part 3): which devices get the
 //! handshake, the automatic handshake, the rumble that the channel sets,
 //! and the record as the channel's reply. The handshake's own tests are
-//! in `crates/pad-identity/tests/switch_host.rs`, with the bytes of the
+//! in `crates/padii-identity/tests/switch_host.rs`, with the bytes of the
 //! 8BitDo receivers.
 
 #![cfg(feature = "host-port")]
 
-use pad_identity::switch_pro::host::Out;
-use pad_proto::{HostSwitch, SwitchState, SwitchStop};
 use pad_rp_host_tests::host_switch::{SwitchHost, is_switch_pro};
+use padii_identity::switch_pro::host::Out;
+use padii_proto::{HostSwitch, SwitchState, SwitchStop};
 
 /// The Pro 3 receiver's replies (`docs/m6-rounds.md` and the usbmon
-/// capture of `crates/pad-identity/tests/switch_host.rs`), 64 bytes each.
+/// capture of `crates/padii-identity/tests/switch_host.rs`), 64 bytes each.
 fn r64(head: &[u8]) -> Vec<u8> {
     let mut v = head.to_vec();
     v.resize(64, 0);
@@ -137,7 +137,7 @@ fn the_rumble_is_kept() {
     assert_eq!(r.rumble, Some(buzz));
     s.enumerated(0x057E, 0x2009, 10);
     assert_eq!(s.reply(10).rumble, Some(buzz));
-    let neutral = pad_proto::host_switch::NEUTRAL_RUMBLE;
+    let neutral = padii_proto::host_switch::NEUTRAL_RUMBLE;
     assert_eq!(s.request(&HostSwitch { rumble: Some(neutral), auto: None }, 20).rumble, None);
 }
 
@@ -164,9 +164,9 @@ fn a_detach_and_a_new_enumeration() {
 
 // --- the relay (2026-11-08) ----------------------------------------------------
 
-use pad_config::Added;
 use pad_rp_host_tests::host_switch::{HostState, RelayFacts};
 use pad_rp_host_tests::relay::ReportBox;
+use padii_config::Added;
 
 /// A streaming controller's full reports go to core 0; the replies and
 /// the reports before the stream do not.
@@ -243,7 +243,7 @@ fn the_relays_rumble_goes_forward() {
     let rl = s.relay_record(&facts, 30);
     assert_eq!((rl.active, rl.fresh, rl.relayed, rl.neutral, rl.rumbles), (true, false, 5, 2, 1));
     assert_eq!(rl.rumble, Some(buzz));
-    let neutral = pad_proto::host_switch::NEUTRAL_RUMBLE;
+    let neutral = padii_proto::host_switch::NEUTRAL_RUMBLE;
     s.relay_rumble(neutral);
     assert_eq!(s.relay_record(&facts, 40).rumble, None);
 }

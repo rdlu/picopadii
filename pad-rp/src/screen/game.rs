@@ -1,7 +1,7 @@
 //! Core 1: the game screen on the OLED (design §6.8.8, step 4).
 //!
 //! A profile with labels or an icon (a stored slot, or the game slot) is
-//! a game profile: the screen draws pad-screen's [`GameScreen`] in place
+//! a game profile: the screen draws padii-screen's [`GameScreen`] in place
 //! of the main screen, with the same code as gamepadii's simulator. The
 //! zen screen shows the profile's zen logo, and the splash shows at a
 //! profile switch ([`game_view::Splash`]).
@@ -14,7 +14,7 @@
 //! service's RAM; [`publish`] copies them here when they change
 //! ([`GAME`]: both tasks are on core 1, so the lock is short and needs
 //! no critical section). The labels decode each frame (borrowed, no
-//! copy); [`game_view::PlaceCache`] runs pad-screen's `place` once for
+//! copy); [`game_view::PlaceCache`] runs padii-screen's `place` once for
 //! each change.
 //!
 //! **A fallback.** `Apply` checks the sections, so a decode or a
@@ -27,7 +27,7 @@
 //! scrolls: at most two page transfers of about 3 ms each. On the host
 //! the game screen with 28 labels takes 2.7 times the main screen's draw
 //! (3.2 µs and 1.2 µs), with 9 labels 1.6 times (`bench_game_screen` in
-//! pad-screen). So the draw is in three parts ([`Part`]), with the other
+//! padii-screen). So the draw is in three parts ([`Part`]), with the other
 //! tasks of core 1 between them (design §6.8.6).
 
 use crate::channel::{GameImages, hash_of};
@@ -42,10 +42,10 @@ use defmt::warn;
 use embassy_sync::blocking_mutex::{Mutex, raw::ThreadModeRawMutex};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
-use pad_config::ImagePart;
-use pad_config::images::SPLASH_LEN;
-use pad_screen::game::{GameData, GameFrame, GameIcon, GameScreen, InputSet};
-use pad_screen::{FrameBuffer, History, Theme, View};
+use padii_config::ImagePart;
+use padii_config::images::SPLASH_LEN;
+use padii_screen::game::{GameData, GameFrame, GameIcon, GameScreen, InputSet};
+use padii_screen::{FrameBuffer, History, Theme, View};
 use portable_atomic::AtomicU32;
 
 /// The game slot's name on the screen: the game slot has no name
@@ -113,7 +113,7 @@ pub enum Part {
 
 /// The screen's game state, kept between frames.
 pub struct Game {
-    /// pad-screen's game screen of the theme and the mode: made when it
+    /// padii-screen's game screen of the theme and the mode: made when it
     /// is first needed, again after a change of the style.
     screen: Option<GameScreen>,
     cache: PlaceCache,
@@ -170,7 +170,7 @@ impl Game {
             return h;
         }
         let img = images::read(usize::from(slot));
-        let hash = img.and_then(|i| i.splash()).map(pad_config::crc::crc32);
+        let hash = img.and_then(|i| i.splash()).map(padii_config::crc::crc32);
         if img.is_some_and(|i| !i.is_current()) {
             // A sector changed under the CRC: not readable now ("None"
             // does not start a splash), read again in the next frame.
@@ -261,7 +261,7 @@ impl Game {
             Look::Zen(view) => {
                 let Some(logo) = parts.zen_logo else { return false };
                 OLED.at(oled::GAME, 2);
-                let _ = pad_screen::draw_zen_logo(fb, theme, view, logo);
+                let _ = padii_screen::draw_zen_logo(fb, theme, view, logo);
                 true
             }
             Look::Screen { name, mode: mode_name, pressed, history, name_ms, part } => {
@@ -283,7 +283,7 @@ impl Game {
                 });
                 let data = game_data(name, &parts);
                 let frame = GameFrame { mode: mode_name, pressed, history, name_ms: *name_ms };
-                // pad-screen's parts, as `GameScreen::draw` puts them together.
+                // padii-screen's parts, as `GameScreen::draw` puts them together.
                 let _ = match part {
                     Part::Whole => screen.draw(fb, &data, &placement, &frame),
                     Part::Top => {
@@ -315,7 +315,7 @@ impl Game {
     }
 }
 
-/// pad-screen's game data of `parts`.
+/// padii-screen's game data of `parts`.
 fn game_data<'a>(name: &'a str, parts: &'a GameParts<'a>) -> GameData<'a> {
     GameData {
         name,

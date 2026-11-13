@@ -51,5 +51,5 @@ fn the_build_id_has_the_form_of_build_rs() {
         hash.len() == 12 && hash.bytes().all(|b| b.is_ascii_hexdigit())
     };
     assert!(ok, "{BUILD_ID}");
-    assert!(BUILD_ID.len() <= pad_proto::BUILD_ID_LEN);
+    assert!(BUILD_ID.len() <= padii_proto::BUILD_ID_LEN);
 }

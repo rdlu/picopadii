@@ -24,8 +24,8 @@ use defmt::{info, warn};
 use embassy_time::Timer;
 use embassy_usb::driver::host::{UsbHostAllocator, pipe};
 use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType};
-use pad_proto::HostAdoptFailure;
-use pad_proto::host::{HostFailure, HostSpeed};
+use padii_proto::HostAdoptFailure;
+use padii_proto::host::{HostFailure, HostSpeed};
 
 /// The carried session (2026-11-09): the config service asks for the
 /// carry ([`ask_carry`]); the host task says when it stopped

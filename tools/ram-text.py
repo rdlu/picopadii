@@ -62,8 +62,8 @@ MUST_HOST_PORT = [
     r"^<embassy_executor::raw::TaskStorage<pad_rp::host_port::__run_task::",
     # The merge (2026-11-13): core 1's decode of each report, and the
     # stick stage of core 0's pass.
-    r"^pad_identity::switch_pro::decode::logical$",
-    r"^pad_core::merge::position$",
+    r"^padii_identity::switch_pro::decode::logical$",
+    r"^padii_core::merge::position$",
 ]
 
 FUNC = re.compile(r"^([0-9a-f]+) <(.+)>:$")

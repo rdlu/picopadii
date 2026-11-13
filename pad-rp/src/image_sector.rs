@@ -43,12 +43,12 @@
 use core::ops::Range;
 
 use embedded_storage_async::nor_flash::NorFlash;
-use pad_config::crc::Crc32;
+use padii_config::crc::Crc32;
 
 /// The profile slots: one sector each.
-pub const SLOTS: usize = pad_config::MAX_PROFILES;
+pub const SLOTS: usize = padii_config::MAX_PROFILES;
 /// The erase unit, as the settings storage's.
-pub const SECTOR: u32 = pad_store::SECTOR;
+pub const SECTOR: u32 = padii_store::SECTOR;
 /// The region: one sector for each slot, 64 KB.
 #[allow(clippy::cast_possible_truncation, reason = "SLOTS is 16")]
 pub const REGION_LEN: u32 = SLOTS as u32 * SECTOR;
@@ -56,13 +56,13 @@ pub const REGION_LEN: u32 = SLOTS as u32 * SECTOR;
 /// The region of a flash of `flash_size` bytes, as offsets from the
 /// flash start: the 64 KB right below the settings storage.
 pub const fn region(flash_size: u32) -> Range<u32> {
-    let end = pad_store::region(flash_size).start;
+    let end = padii_store::region(flash_size).start;
     end - REGION_LEN..end
 }
 
 /// The region on the RP2040 boards: `0x1E0000..0x1F0000`, at XIP
 /// `0x101E0000..0x101F0000`.
-pub const RP2040_REGION: Range<u32> = region(pad_store::RP2040_FLASH_SIZE);
+pub const RP2040_REGION: Range<u32> = region(padii_store::RP2040_FLASH_SIZE);
 const _: () = assert!(RP2040_REGION.start == 0x1E_0000 && RP2040_REGION.end == 0x1F_0000);
 const _: () = assert!(SLOTS == 16 && REGION_LEN == 0x1_0000);
 
@@ -81,9 +81,9 @@ pub const MAX_SCREEN: usize = 320;
 pub const SPLASH_LEN: usize = 1024;
 
 // The wire sections (step 3) fill the parts: their limits are these.
-const _: () = assert!(MAX_LABELS == pad_config::images::MAX_LABELS_LEN);
-const _: () = assert!(MAX_SCREEN == pad_config::images::MAX_SCREEN_LEN);
-const _: () = assert!(SPLASH_LEN == pad_config::images::SPLASH_LEN);
+const _: () = assert!(MAX_LABELS == padii_config::images::MAX_LABELS_LEN);
+const _: () = assert!(MAX_SCREEN == padii_config::images::MAX_SCREEN_LEN);
+const _: () = assert!(SPLASH_LEN == padii_config::images::SPLASH_LEN);
 
 /// The place of each part in the sector.
 pub const LABELS_AT: usize = HEADER_LEN;

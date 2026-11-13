@@ -1,0 +1,13 @@
+[package]
+name = "padii-core"
+description = "The input pipeline: from a pin sample to a logical frame. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -5,8 +5,6 @@
 
 #![cfg(feature = "host-port")]
 
-use pad_config::Added;
-use pad_identity::switch_pro::button;
 use pad_rp_host_tests::board::{MODEL, keys};
 use pad_rp_host_tests::config::Config;
 use pad_rp_host_tests::host_switch::{BUZZ_MS, SwitchHost};
@@ -16,7 +14,9 @@ use pad_rp_host_tests::menu::*;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::relay::HostState;
 use pad_rp_host_tests::zen::Calm;
-use pad_screen::{HostKind, HostMark, PadButton, PadShape};
+use padii_config::Added;
+use padii_identity::switch_pro::button;
+use padii_screen::{HostKind, HostMark, PadButton, PadShape};
 
 fn view(state: HostState, added: Added, relay: bool, battery: Option<u8>) -> HostView {
     let mut v = HostView::NONE.with_product(b"Pro Controller");
@@ -139,7 +139,7 @@ fn a_banner_shows_for_its_time() {
     assert_eq!(b.frame(&streaming, 1400), Some(HostBanner::Linked), "the new one over it");
 }
 
-/// The live view: each Switch Pro button to its pad-screen button, the
+/// The live view: each Switch Pro button to its padii-screen button, the
 /// sticks to i8, the gyro level passed through.
 #[test]
 fn the_live_view() {
@@ -218,7 +218,7 @@ fn ctx() -> Ctx<'static> {
     Ctx { model: &MODEL, running: Mode::XInput, themes: &THEMES, present: 1, zen: Calm::Normal, about_last: u8::MAX }
 }
 
-fn press(l: &mut Layer, cfg: &mut Config, k: pad_boards::KeyId) -> Outcome {
+fn press(l: &mut Layer, cfg: &mut Config, k: padii_boards::KeyId) -> Outcome {
     l.press(k, cfg, &ctx())
 }
 
@@ -321,7 +321,7 @@ fn no_group_keys_in_the_submenu() {
 /// confirm go forward; no line opens a page.
 #[test]
 fn the_merge_lines_edit_the_profile() {
-    use pad_config::{AddedSettings, AddedSticks};
+    use padii_config::{AddedSettings, AddedSticks};
     fn at(l: &Layer) -> u8 {
         let MenuPage::Controller { at } = l.menu.page else { panic!("{:?}", l.menu.page) };
         at
@@ -331,7 +331,7 @@ fn the_merge_lines_edit_the_profile() {
             press(l, cfg, keys::DOWN);
         }
     }
-    fn edit(l: &mut Layer, cfg: &mut Config, k: pad_boards::KeyId) {
+    fn edit(l: &mut Layer, cfg: &mut Config, k: padii_boards::KeyId) {
         let before = cfg.generation();
         assert_eq!(press(l, cfg, k), Outcome { changed: true, ..Outcome::default() });
         assert_eq!(cfg.generation(), before.wrapping_add(1), "one edit");
@@ -362,7 +362,7 @@ fn the_merge_lines_edit_the_profile() {
     for _ in 0..10 {
         edit(&mut l, &mut cfg, keys::RIGHT);
     }
-    assert_eq!(cfg.profile.added.dead_zone, pad_config::MAX_ADDED_DEAD_ZONE);
+    assert_eq!(cfg.profile.added.dead_zone, padii_config::MAX_ADDED_DEAD_ZONE);
     assert_eq!(press(&mut l, &mut cfg, keys::RIGHT), Outcome::default());
     to(&mut l, &mut cfg, ControllerLine::Gyro);
     edit(&mut l, &mut cfg, OK);

@@ -9,7 +9,7 @@
 //! that matches, and [`patch_config`] writes the new address into the
 //! configuration descriptor.
 
-use pad_identity::{Endpoint, EndpointKind};
+use padii_identity::{Endpoint, EndpointKind};
 
 /// `USB_RAW_EP_ADDR_ANY`: the UDC endpoint takes any number.
 pub const ADDR_ANY: u8 = 0xFF;
@@ -119,7 +119,7 @@ pub fn endpoint_descriptors(config: &[u8]) -> Vec<[u8; 7]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pad_identity::xinput::DESCRIPTORS;
+    use padii_identity::xinput::DESCRIPTORS;
 
     /// The `dummy_hcd` endpoint list (drivers/usb/gadget/udc/dummy_hcd.c,
     /// `ep_info[]`), as `raw_gadget` reports it.
@@ -186,7 +186,7 @@ mod tests {
     /// endpoint gets an address on dummy_hcd.
     #[test]
     fn xinput_plus_fits_dummy_hcd() {
-        let d = pad_identity::xinput_plus::DESCRIPTORS;
+        let d = padii_identity::xinput_plus::DESCRIPTORS;
         let wanted: Vec<Endpoint> = d.interfaces.iter().flat_map(|i| i.endpoints.iter().copied()).collect();
         let addrs = plan(&dummy_hcd(), &wanted).unwrap();
         assert_eq!(addrs.len(), 4);
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(plan(&udc, &[report_in]).unwrap(), [0x85], "0x81 moves to ep5in-int");
         // With more endpoints, a moved one skips 0x85: it is an XInput
         // address already.
-        let ins: Vec<Endpoint> = xinput_endpoints().into_iter().filter(pad_identity::Endpoint::is_in).collect();
+        let ins: Vec<Endpoint> = xinput_endpoints().into_iter().filter(padii_identity::Endpoint::is_in).collect();
         assert_eq!(plan(&udc, &ins[..3]).unwrap(), [0x8A, 0x8F, 0x85]);
         // Three fixed interrupt IN endpoints for four.
         assert!(plan(&udc, &ins).is_err());

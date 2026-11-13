@@ -1,6 +1,6 @@
 [package]
 name = "screen-preview"
-description = "Host mockups of the OLED main screen (§6.8) in each theme, as PNG files, drawn by pad-screen."
+description = "Host mockups of the OLED main screen (§6.8) in each theme, as PNG files, drawn by padii-screen."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,10 +12,10 @@ default-run = "screen-preview"
 
 [dependencies]
 embedded-graphics.workspace = true
-pad-boards.workspace = true
-pad-config.workspace = true
-pad-core.workspace = true
-pad-screen = { workspace = true, features = ["bdf", "mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"] }
+padii-boards.workspace = true
+padii-config.workspace = true
+padii-core.workspace = true
+padii-screen = { workspace = true, features = ["bdf", "mac", "dos", "unix", "modern-a", "modern-b", "commodore", "tiny8", "arcade"] }
 png = "=0.18.1"
 # The firmware's About data (pad-rp/src/about.rs, included by path).
 heapless.workspace = true

@@ -3,14 +3,14 @@
 //!
 //! The golden SETUP packets are the capture round, stage 1
 //! (`docs/m6-rounds.md`, 2026-11-11): a Switch 1 that enumerates the S16
-//! in Switch Pro mode. The descriptors are pad-identity's fixtures
+//! in Switch Pro mode. The descriptors are padii-identity's fixtures
 //! (captures of real devices; its README names the sources).
 
 use pad_rp_host_tests::host_enum::{ADDRESS, ENUMERATION, EnumFacts, EnumStep, FIRST_READ_LEN, hid_report};
 use pad_rp_host_tests::host_record::Device;
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = format!("{}/../../crates/pad-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../crates/padii-identity/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 

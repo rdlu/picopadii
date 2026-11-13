@@ -1,11 +1,11 @@
 //! The pad in sysfs (`/sys/bus/usb/devices`): the candidates by VID:PID,
 //! and the passive signature (design §8.11) before any request.
 //!
-//! The probe policy itself is pad-client's [`verdict`](pad_client::verdict):
+//! The probe policy itself is padii-client's [`verdict`](padii_client::verdict):
 //! this module reads its inputs from sysfs.
 
-use pad_client::{Identity, Verdict};
-use pad_proto::usb::{INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS};
+use padii_client::{Identity, Verdict};
+use padii_proto::usb::{INTERFACE_CLASS, INTERFACE_STRING, INTERFACE_SUBCLASS};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -100,8 +100,8 @@ pub fn has_vendor_interface(dir: &Path) -> bool {
     })
 }
 
-/// What to do with `c` before any request: pad-client's policy on what
+/// What to do with `c` before any request: padii-client's policy on what
 /// sysfs shows.
 pub fn verdict(c: &Candidate) -> Verdict {
-    pad_client::verdict(c.identity, has_vendor_interface(&c.dir), attr(&c.dir, "serial").as_deref())
+    padii_client::verdict(c.identity, has_vendor_interface(&c.dir), attr(&c.dir, "serial").as_deref())
 }

@@ -2,9 +2,9 @@
 //! the first steps since the boot, the cause of each failed try, and the
 //! rule of the read on the old address.
 
-use pad_proto::host::HostFailure;
-use pad_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStepKind, MAX_TRACE_STEPS};
 use pad_rp_host_tests::host_trace::{Fault, OLD_ADDRESS, Trace};
+use padii_proto::host::HostFailure;
+use padii_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStepKind, MAX_TRACE_STEPS};
 
 /// The first read's SETUP with no answer on address 0.
 const SILENT: Fault = Fault {

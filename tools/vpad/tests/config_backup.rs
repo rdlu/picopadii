@@ -1,20 +1,20 @@
-//! The config backup and restore (M4 part D) with pad-client against
+//! The config backup and restore (M4 part D) with padii-client against
 //! the firmware's own channel code, in the process: vpad's `Channel`
 //! (the config service on a RAM store) behind an `Ep0`, with no kernel
 //! modules. A backup, a factory reset, a restore, the same config hash;
 //! then another model, unsaved changes, a restore in batches, and a
 //! restore cut off halfway (the flash keeps the old config).
 
-use pad_client::{Backup, Client, Ep0, FlashState, RestoreError, RestoreOptions, TransportError};
-use pad_proto::Request;
-use pad_proto::envelope::id;
-use pad_proto::ep0::Setup;
-use pad_proto::msg::{SectionRef, SetProfile, status_flags};
-use pad_proto::pad_config::{
+use pad_rp_host_tests::mode::Mode;
+use padii_client::{Backup, Client, Ep0, FlashState, RestoreError, RestoreOptions, TransportError};
+use padii_proto::Request;
+use padii_proto::envelope::id;
+use padii_proto::ep0::Setup;
+use padii_proto::msg::{SectionRef, SetProfile, status_flags};
+use padii_proto::padii_config::{
     GlobalRecord, LedColours, LedPresetRecord, ProfileMetaRecord, Rgb, WireText, decode_section, encode_section,
 };
-use pad_proto::session::Seq;
-use pad_rp_host_tests::mode::Mode;
+use padii_proto::session::Seq;
 use vpad::channel::Channel;
 use vpad::gadget::Shared;
 
@@ -59,7 +59,7 @@ impl Ep0 for Dev {
 
 struct Session {
     c: Client<Dev>,
-    info: pad_client::PadInfo,
+    info: padii_client::PadInfo,
     seq: Seq,
 }
 
@@ -73,7 +73,7 @@ fn boot() -> Channel {
     Channel::start(Mode::Hid, true, *b"vpadbkup", Shared::default())
 }
 
-fn enc<R: pad_proto::pad_config::Record>(r: &R) -> Vec<u8> {
+fn enc<R: padii_proto::padii_config::Record>(r: &R) -> Vec<u8> {
     let mut b = [0u8; 1024];
     let n = encode_section(r, &mut b).unwrap();
     b[..n].to_vec()
@@ -85,7 +85,7 @@ impl Session {
     }
 
     fn hash(&mut self) -> u32 {
-        pad_client::config_hash(&self.c.read_config(&self.info, &mut self.seq).unwrap())
+        padii_client::config_hash(&self.c.read_config(&self.info, &mut self.seq).unwrap())
     }
 
     fn unsaved(&mut self) -> bool {
@@ -125,17 +125,17 @@ impl Session {
         assert!(!self.unsaved());
     }
 
-    /// `FactoryReset` (pad-client asks for the confirm token first);
+    /// `FactoryReset` (padii-client asks for the confirm token first);
     /// the virtual pad boots again from the empty store, and the host
     /// says `Hello` again.
     fn factory_reset(mut self, ch: &Channel) -> Session {
         let r = self.c.factory_reset(&self.info, &mut self.seq).unwrap();
-        assert!(matches!(r, pad_client::Restarted::Done(Some(pad_proto::Effect::Reenumerates))), "{r:?}");
+        assert!(matches!(r, padii_client::Restarted::Done(Some(padii_proto::Effect::Reenumerates))), "{r:?}");
         session(ch)
     }
 }
 
-fn no_progress() -> impl FnMut(pad_client::Progress) {
+fn no_progress() -> impl FnMut(padii_client::Progress) {
     |_| {}
 }
 
@@ -279,7 +279,7 @@ fn a_restore_cut_off_halfway_leaves_the_old_config_in_the_flash() {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pad-proto/tests/fixtures").join(name);
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/padii-proto/tests/fixtures").join(name);
     std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
@@ -298,7 +298,7 @@ fn a_restore_brings_back_the_images() {
     s.c.put_images(&s.info, &mut s.seq, &parts).unwrap();
     assert!(!s.unsaved(), "images are never unsaved");
     let b = s.c.backup(&s.info, &mut s.seq).unwrap();
-    assert_eq!(b.format(), pad_client::backup::FORMAT);
+    assert_eq!(b.format(), padii_client::backup::FORMAT);
     let images: Vec<SectionRef> = b.sections.iter().map(|x| x.section).filter(|x| x.image().is_some()).collect();
     assert_eq!(images, [Labels(2), Screen(2), Splash(5)]);
     let b = Backup::from_bytes(&b.to_bytes()).unwrap();
@@ -308,7 +308,7 @@ fn a_restore_brings_back_the_images() {
     let mut steps = Vec::new();
     let r = s.c.restore(&s.info, &mut s.seq, &b, RestoreOptions::default(), &mut |p| steps.push(p)).unwrap();
     assert_eq!(r.image_slots, [2, 5]);
-    assert!(steps.contains(&pad_client::Progress::Images { slot: 5 }), "{steps:?}");
+    assert!(steps.contains(&padii_client::Progress::Images { slot: 5 }), "{steps:?}");
     for (sec, bytes) in parts {
         assert_eq!(s.c.get_image(&s.info, &mut s.seq, sec).unwrap(), bytes, "{sec:?}");
     }
@@ -348,7 +348,7 @@ fn a_restore_brings_back_the_macros() {
     s.put_macros_save(5, &fireball);
     let b = s.c.backup(&s.info, &mut s.seq).unwrap();
     assert!(b.holds_macros);
-    assert_eq!(b.format(), pad_client::backup::FORMAT);
+    assert_eq!(b.format(), padii_client::backup::FORMAT);
     let macros: Vec<SectionRef> = b.sections.iter().map(|x| x.section).filter(|x| matches!(x, Macros(_))).collect();
     assert_eq!(macros, [Macros(2), Macros(5)]);
     let file = b.to_bytes();
@@ -396,7 +396,7 @@ fn a_file_with_no_macros_leaves_them_and_a_pad_with_no_macros_refuses_them() {
     let mut old = Backup::new(&b.board, &b.model_id, b.model_hash, &b.build_id, old);
     old.holds_macros = false;
     let old = Backup::from_bytes(&old.to_bytes()).unwrap();
-    assert!(old.format() < pad_client::backup::FORMAT);
+    assert!(old.format() < padii_client::backup::FORMAT);
     s.put_macros_save(5, &fireball);
     let r = s.c.restore(&s.info, &mut s.seq, &old, RestoreOptions::default(), &mut no_progress()).unwrap();
     assert!(r.macros_left);
@@ -406,7 +406,7 @@ fn a_file_with_no_macros_leaves_them_and_a_pad_with_no_macros_refuses_them() {
 
     // A pad with no macros (an older firmware): refused, nothing sent.
     let mut info = s.info.clone();
-    info.caps.retain(|&c| c != pad_proto::msg::Cap::Macros as u16);
+    info.caps.retain(|&c| c != padii_proto::msg::Cap::Macros as u16);
     let before = s.hash();
     let e = s.c.restore(&info, &mut s.seq, &b, RestoreOptions::default(), &mut no_progress()).unwrap_err();
     assert!(matches!(e, RestoreError::NoMacros), "{e}");

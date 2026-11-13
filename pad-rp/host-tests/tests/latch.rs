@@ -6,9 +6,9 @@
 mod pad;
 
 use pad::*;
-use pad_core::{Frame, PinSample, Pipeline, SystemKeys};
+use padii_core::{Frame, PinSample, Pipeline, SystemKeys};
 
-fn gpio(k: pad_boards::KeyId) -> u32 {
+fn gpio(k: padii_boards::KeyId) -> u32 {
     u32::from(MODEL.key(k).unwrap().gpio)
 }
 
@@ -33,8 +33,8 @@ fn button_bit(a: Option<&KeyAction>) -> u64 {
 struct Loop {
     pipeline: Pipeline,
     sys: SystemKeys,
-    pin_map: pad_core::PinMap,
-    shift_map: pad_core::PinMap,
+    pin_map: padii_core::PinMap,
+    shift_map: padii_core::PinMap,
 }
 
 impl Loop {

@@ -3,9 +3,9 @@
 //! (SIE_CTRL.RESUME in the patched embassy-rp) needs the hardware: the
 //! sleep and wake round checks it.
 
-use pad_core::Buttons;
 use pad_rp_host_tests::mode::Mode;
 use pad_rp_host_tests::wake::{self, Ask, Bus, StickyHome, Wake};
+use padii_core::Buttons;
 
 const AWAKE: Bus = Bus { suspended: false, enabled: true };
 const ASLEEP: Bus = Bus { suspended: true, enabled: true };

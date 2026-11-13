@@ -1,15 +1,15 @@
 //! The secrets (2026-11-04) for `padctl xsm3`: the key file, and the
 //! status as text.
 //!
-//! **The key file.** Its parser is `pad_client::secret` (shared with
+//! **The key file.** Its parser is `padii_client::secret` (shared with
 //! gamepadii, 2026-11-04); this module re-exports it.
 //!
 //! **Never show a key byte.** No message here quotes a line or a value
 //! of the file: an error names the field and the line number only, and
 //! the status shows a CRC-32.
 
-pub use pad_client::secret::{KeyFileError, crc, field_names, parse};
-use pad_proto::secret::{SecretKind, SecretStatusReply};
+pub use padii_client::secret::{KeyFileError, crc, field_names, parse};
+use padii_proto::secret::{SecretKind, SecretStatusReply};
 
 /// The status as text. `file`: the CRC-32 of a key file, to compare.
 pub fn show(kind: SecretKind, r: &SecretStatusReply, file: Option<u32>) -> String {
