@@ -52,7 +52,7 @@
 //! | 5 | left: Down, Up, Right, Left, SR, SL, L, ZL |
 //! | 6–8, 9–11 | left and right stick, two 12-bit values (X, Y) each |
 //! | 12 | vibrator report byte |
-//! | 13–48 | `0x30`: the IMU, 3 samples (zeros here); `0x21`: ACK, subcommand ID, up to 35 bytes of data |
+//! | 13–48 | `0x30`: the IMU, 3 samples (zeros, but the added controller's in the merge); `0x21`: ACK, subcommand ID, up to 35 bytes of data |
 //!
 //! The logical buttons go by position, as in the HORI identity: South is
 //! B, East is A, West is Y, North is X.
@@ -392,7 +392,17 @@ pub enum Source<'a> {
     /// came, or `None` for a neutral report; and its calibration for the
     /// SPI reads.
     Relay { report: Option<&'a [u8; REPORT_LEN]>, cal: &'a Calibration },
+    /// The merge (owner, 2026-11-13): the pad's frame, with the added
+    /// controller's buttons and sticks in it, and the controller's three
+    /// IMU samples (bytes 13 to 48 of its full report) as they came.
+    /// `None`: no IMU (zeros). The IMU goes only while the host has it on
+    /// (subcommand `40 01`).
+    Merge { frame: &'a Frame, imu: Option<&'a [u8; IMU_LEN]> },
 }
+
+/// The IMU block of a full report: bytes 13 to 48, three samples of
+/// accel X, Y, Z and gyro X, Y, Z (i16 LE each).
+pub const IMU_LEN: usize = decode::IMU_SAMPLES * decode::IMU_SAMPLE_LEN;
 
 /// The reply data to subcommand `21` (the MCU configuration), bytes
 /// 15–48 of the `0x21` report: the MCU's state `01 00 FF 00 08 00 1B
@@ -473,8 +483,8 @@ impl SwitchPro {
         self.streaming
     }
 
-    /// The host enabled the IMU (subcommand `0x40`). The IMU data stays
-    /// zeros (the roadmap: motion as zeros).
+    /// The host enabled the IMU (subcommand `0x40`). The IMU data is
+    /// zeros, but the added controller's in the merge ([`Source::Merge`]).
     pub const fn imu_enabled(&self) -> bool {
         self.imu
     }
@@ -700,7 +710,7 @@ impl SwitchPro {
                 out[SUBCMD_DATA_AT + 4] = len;
                 let bytes = &mut out[SUBCMD_DATA_AT + 5..SUBCMD_DATA_AT + 5 + n];
                 match src {
-                    Source::Keys(_) => spi::read(addr, bytes),
+                    Source::Keys(_) | Source::Merge { .. } => spi::read(addr, bytes),
                     Source::Relay { cal, .. } => spi::read_with(addr, bytes, cal),
                 }
                 true
@@ -713,6 +723,14 @@ impl SwitchPro {
                     }
                     // The IMU, bytes 13–48, stays zeros.
                     Source::Keys(_) | Source::Relay { report: None, .. } => self.state(input::FULL, &src, out),
+                    // The added controller's IMU as it came, while the
+                    // host has the IMU on.
+                    Source::Merge { imu, .. } => {
+                        self.state(input::FULL, &src, out);
+                        if let Some(imu) = imu.filter(|_| self.imu) {
+                            out[decode::IMU_AT..decode::IMU_AT + IMU_LEN].copy_from_slice(imu);
+                        }
+                    }
                 }
                 true
             }
@@ -726,7 +744,7 @@ impl SwitchPro {
         out[1] = self.timer;
         self.timer = self.timer.wrapping_add(1);
         match src {
-            Source::Keys(f) => {
+            Source::Keys(f) | Source::Merge { frame: f, .. } => {
                 out[2] = BATTERY_CONNECTION;
                 out[3..12].copy_from_slice(&encode_state(f));
                 out[12] = VIBRATOR_REPORT;

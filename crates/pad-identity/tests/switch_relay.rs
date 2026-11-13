@@ -134,3 +134,39 @@ fn the_spi_reads_give_the_controllers_calibration() {
     assert!(p.next_report(&Frame::default(), &mut out));
     assert_eq!(&out[20..26], &[0; 6], "the image's accelerometer origin");
 }
+
+/// The merge (owner, 2026-11-13): the pad's own state (bytes 2 to 12 as
+/// for its keys), and in bytes 13 to 48 the controller's IMU as it came
+/// in its full report, once the host turned the IMU on (`01 … 40 01`, the
+/// kernel's `joycon_enable_imu`). Before that, zeros: a Pro Controller
+/// sends none with the IMU off.
+#[test]
+fn the_merge_sends_the_controllers_imu() {
+    use pad_identity::switch_pro::IMU_LEN;
+    let mut p = streaming();
+    let moving = r64(&hex(FULL_MOVING));
+    let imu: [u8; IMU_LEN] = moving[13..13 + IMU_LEN].try_into().unwrap();
+    let f = Frame::default();
+    let mut keys = [0u8; REPORT_LEN];
+    let mut out = [0u8; REPORT_LEN];
+    // The IMU is off: as the pad's own report.
+    let mut plain = p.clone();
+    assert!(plain.next_report_from(Source::Keys(&f), &mut keys));
+    assert!(p.next_report_from(Source::Merge { frame: &f, imu: Some(&imu) }, &mut out));
+    assert_eq!(out, keys);
+    // The host turns the IMU on; its ACK goes first.
+    let mut on = [0u8; REPORT_LEN];
+    on[..12].copy_from_slice(&[0x01, 0x00, 0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40, 0x40, 0x01]);
+    p.output(&on);
+    assert!(p.imu_enabled());
+    assert!(p.next_report_from(Source::Merge { frame: &f, imu: Some(&imu) }, &mut out));
+    assert_eq!(out[0], 0x21, "the ACK of 40 01");
+    assert!(p.next_report_from(Source::Merge { frame: &f, imu: Some(&imu) }, &mut out));
+    assert_eq!(out[0], 0x30);
+    assert_eq!(&out[2..13], &keys[2..13], "the pad's state");
+    assert_eq!(&out[13..49], &moving[13..49], "the controller's IMU as it came");
+    assert!(out[49..].iter().all(|&b| b == 0));
+    // No IMU (gyro off, or no fresh record): zeros.
+    assert!(p.next_report_from(Source::Merge { frame: &f, imu: None }, &mut out));
+    assert!(out[13..].iter().all(|&b| b == 0));
+}

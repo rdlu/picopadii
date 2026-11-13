@@ -8,7 +8,8 @@
 //! The golden tests use the bytes of the 8BitDo Pro 3 receiver
 //! (`crates/pad-identity/tests/switch_host.rs`).
 
-use super::{STICK_CENTER_RAW, STICK_RANGE_RAW, input, spi};
+use super::{BUTTONS, STICK_CENTER_RAW, STICK_RANGE_RAW, button, input, spi};
+use pad_core::{Buttons, Dpad};
 
 /// The IMU block of a full report starts at this byte.
 pub const IMU_AT: usize = 13;
@@ -96,6 +97,20 @@ pub fn full(report: &[u8]) -> Option<Full> {
         vibrator: r[12],
         imu,
     })
+}
+
+/// The controller's buttons (bytes 3 to 5 as [`Full::buttons`]) as the
+/// logical buttons and the D-pad, for the merge (owner, 2026-11-13). By
+/// position, as the device side maps them back: B is South, A East, Y
+/// West, X North; L and R are TL and TR, ZL and ZR TL2 and TR2; minus and
+/// plus Select and Start; the stick clicks THUMBL and THUMBR; Home is
+/// MODE, Capture MISC1. SL, SR and the grip bit have no logical button.
+pub fn logical(buttons: u32) -> (Buttons, Dpad) {
+    let b = BUTTONS.iter().filter(|(_, bit)| buttons & bit != 0).fold(Buttons::NONE, |acc, (l, _)| acc | *l);
+    let dirs =
+        [(button::UP, Dpad::UP), (button::DOWN, Dpad::DOWN), (button::LEFT, Dpad::LEFT), (button::RIGHT, Dpad::RIGHT)];
+    let d = dirs.iter().filter(|(bit, _)| buttons & bit != 0).fold(0u8, |acc, (_, d)| acc | d.0);
+    (b, Dpad(d))
 }
 
 /// The command of a USB reply `81 xx`; `None` for another report.

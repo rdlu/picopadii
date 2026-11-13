@@ -142,6 +142,50 @@ fn the_buttons_are_the_device_sides_bits() {
     assert_eq!(decode::full(&r).unwrap().buttons, button::Y | button::HOME | button::ZL);
 }
 
+/// The merge's map by position (owner, 2026-11-13). The bits are the RE
+/// notes' byte layout ("Standard input report - buttons"): byte 3 Y X B
+/// A SR SL R ZR, byte 4 − + RS LS Home Capture − grip, byte 5 Down Up
+/// Right Left SR SL L ZL, bit 0 first.
+#[test]
+fn the_merge_maps_the_buttons_by_position() {
+    use pad_core::{Buttons, Dpad};
+    let bit = |byte: usize, b: u32| 1u32 << ((byte - 3) * 8 + b as usize);
+    let cases = [
+        (bit(3, 0), Buttons::WEST),   // Y
+        (bit(3, 1), Buttons::NORTH),  // X
+        (bit(3, 2), Buttons::SOUTH),  // B
+        (bit(3, 3), Buttons::EAST),   // A
+        (bit(3, 6), Buttons::TR),     // R
+        (bit(3, 7), Buttons::TR2),    // ZR
+        (bit(4, 0), Buttons::SELECT), // −
+        (bit(4, 1), Buttons::START),  // +
+        (bit(4, 2), Buttons::THUMBR), // right stick
+        (bit(4, 3), Buttons::THUMBL), // left stick
+        (bit(4, 4), Buttons::MODE),   // Home
+        (bit(4, 5), Buttons::MISC1),  // Capture
+        (bit(5, 6), Buttons::TL),     // L
+        (bit(5, 7), Buttons::TL2),    // ZL
+    ];
+    for (b, want) in cases {
+        assert_eq!(decode::logical(b), (want, Dpad::NONE), "{b:#08x}");
+    }
+    let dirs = [(bit(5, 0), Dpad::DOWN), (bit(5, 1), Dpad::UP), (bit(5, 2), Dpad::RIGHT), (bit(5, 3), Dpad::LEFT)];
+    for (b, want) in dirs {
+        assert_eq!(decode::logical(b), (Buttons::NONE, want), "{b:#08x}");
+    }
+    // SR, SL (both sides) and the grip bit: nothing.
+    for b in [bit(3, 4), bit(3, 5), bit(4, 7), bit(5, 4), bit(5, 5)] {
+        assert_eq!(decode::logical(b), (Buttons::NONE, Dpad::NONE), "{b:#08x}");
+    }
+    // A full report's bytes: B + L + Up + Home.
+    let mut r = r64(&hex(FULL_REST));
+    r[3] = 0x04;
+    r[4] = 0x10;
+    r[5] = 0x42;
+    let f = decode::full(&r).unwrap();
+    assert_eq!(decode::logical(f.buttons), (Buttons(Buttons::SOUTH.0 | Buttons::TL.0 | Buttons::MODE.0), Dpad::UP));
+}
+
 #[test]
 fn the_replies() {
     assert_eq!(decode::status_mac(&r64(&hex(PRO3_STATUS))), Some([0xE4, 0x17, 0xD8, 0xA5, 0x95, 0xD3]));
