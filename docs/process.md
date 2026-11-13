@@ -60,6 +60,20 @@ and `mise run uf2`) at each milestone (owner, 2026-10-28),
 in the [M0 spike](spike-m0.md#the-hardware-round-step-by-step) and
 [M1 rounds](m1-rounds.md#round-4-step-by-step) and [M2 rounds](m2-rounds.md) pages.
 
+**The latency check (owner, 2026-11-13).** Each maintenance round and
+each milestone starts with a timing check, so a slowdown is seen when it
+comes. Flash `pad-rp-rp2040-m1-inject.uf2` (`mise run uf2:host-port-gates`
+builds it), restart in XInput for one boot (`padctl mode xinput
+--one-boot`, `padctl restart`), and run `mise run hwtest latency-LABEL
+--measure --skip keys --duration 60`. Compare with the baseline of the
+second gates rerun (`b08d700`, [M6 rounds](m6-rounds.md)): about
+1,197,000 passes in 60 s, the pass mean about 14 µs, the pass max under
+150 µs, injected p50 ≤ 0.64 ms and p99 ≤ 1.1 ms. A pass mean over 20 µs,
+or a p50 or p99 0.1 ms worse, is a finding: find the cause before the
+round goes on. Write the numbers in the round's results. Why: core 0's
+loop got 10 times slower between M3 and M6 with no check to show it
+(the code grew past the XIP cache, design §10.3.5).
+
 The S16 has no debug probe, so there are no defmt logs on it. Timing on
 the S16 is measured from the host with usbmon.
 

@@ -20,6 +20,14 @@ decision. Each line links to the section that has the details.
 | Switch Pro `bInterval` 1 (builder, 2026-11-12) | The S16's Switch Pro identity keeps `bInterval` 8 (the genuine Pro's). 1 ms would cut the relay's added delay by about 3.5 ms in the mean; it changes the pad's own Switch Pro mode for every user too, and no capture shows a Switch with it. A console test decides; the owner decides. | [§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-13
+
+- **A latency check starts each maintenance round and each milestone**
+  (owner, 2026-11-13). The inject build and `hwtest --measure` for
+  60 s, against the baseline of `b08d700`. Why: core 0's loop got 10
+  times slower between M3 and M6 and no round saw it.
+  ([process](process.md#tests))
+
 ## 2026-11-12
 
 - **The WebUSB page is a gamepadii concern** (owner, 2026-11-12). The
