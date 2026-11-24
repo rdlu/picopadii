@@ -980,7 +980,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "learn"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "crossterm",
  "padii-boards",
@@ -1188,7 +1188,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "pad-layout"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "pad-rp-host-tests",
  "padii-boards",
@@ -1197,7 +1197,7 @@ dependencies = [
 
 [[package]]
 name = "pad-rp-host-tests"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "critical-section",
  "embassy-futures",
@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "padctl"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "libc",
  "padii-boards",
@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "padii-boards"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "serde",
  "toml",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "padii-client"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "cddl",
  "minicbor",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "padii-config"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "heapless",
  "minicbor",
@@ -1256,11 +1256,11 @@ dependencies = [
 
 [[package]]
 name = "padii-core"
-version = "2026.46.0"
+version = "2026.48.0"
 
 [[package]]
 name = "padii-identity"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "aes",
  "padii-core",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "padii-learn"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "libc",
  "padii-boards",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "padii-lights"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "padii-boards",
  "padii-config",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "padii-proto"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "cddl",
  "heapless",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "padii-screen"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "embedded-graphics",
  "padii-boards",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "padii-store"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "defmt",
  "embassy-futures",
@@ -1565,14 +1565,14 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screen-fonts"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "padii-screen",
 ]
 
 [[package]]
 name = "screen-preview"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "embedded-graphics",
  "heapless",
@@ -1943,7 +1943,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 
 [[package]]
 name = "vpad"
-version = "2026.46.0"
+version = "2026.48.0"
 dependencies = [
  "embassy-futures",
  "embedded-storage-async",

@@ -11,7 +11,7 @@ against the code. The config sections are in padii-config's `FIELDS.md`.
 | Name | Value | Meaning |
 |---|---|---|
 | `MAJOR` | `2` | The protocol's major version. The vendor interface's protocol byte is the same. |
-| `MINOR` | `1` | Goes up by one at a release with wire changes (2026-11-13; minor 1 is release 2026.46). A host uses the capabilities, not the minor. |
+| `MINOR` | `2` | Goes up by one at a release with wire changes (2026-11-13; minor 1 is release 2026.46, minor 2 is release 2026.48). A host uses the capabilities, not the minor. |
 | `HELLO_MAGIC` | `0x50414450` | `PADP` in ASCII, field 0 of the Hello reply. |
 | `HEADER_LEN` | `8` | The frame header. |
 | `MAX_FRAME_LEN` | `512` | The longest frame, header included, on both transports. |

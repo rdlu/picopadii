@@ -8,6 +8,51 @@ Each release of picopadii: one version for the firmware and every crate
 control channel's version, and what changed. A release is a local tag
 `vYYYY.W`. The steps are in `.claude/skills/release/SKILL.md`.
 
+## 2026.48
+
+Commit: the `Release: 2026.48` commit, tag `v2026.48`. Channel `2.2`
+(minor 2). Config schema 1, storage layout 1, backup format 4 (no
+change).
+
+### What it has
+
+- **A variant holds a key map overlay** (owner, 2026-11-24,
+  [§7.1.2](design/configuration.md#712-variants-2026-11-11)). Keys 4
+  (`map`) and 5 (`shift`) of a variant change the profile's action of
+  the keys that they name while the variant is active. The other keys,
+  SOCD, the D-pad mode and the Fn tap stay the profile's. The Fn key
+  cannot be in an overlay. The overlay counts in the variant's 1024
+  bytes.
+- The pad lays the overlay at plug-in, at a variant pick, at a profile
+  switch and after a write of the variant. The input, the lights' pin
+  map and `InputState`'s logical actions use the merged map.
+- padctl: `variant make … key=KEY:ACTION shift=KEY:ACTION`; `variant
+  get` shows the overlay.
+- The guide's Variants page: "Change keys with a variant".
+- Round 17 (the S16) passed. The soak S3 of 2026.46 ended with no
+  crash.
+
+### What gamepadii can see
+
+- **The variant record:** keys 4 `map` and 5 `shift`, key map →
+  KeyAction (≤ 32 and ≤ 16 keys), the format of the profile's fields 1
+  and 8. An empty map is no overlay; the encoder leaves it out.
+  `known_fields` of `Variant` is 0 to 5.
+- **padii-config's public API:** `VariantRecord.map`,
+  `VariantRecord.shift`, `has_overlay()`, `check_model(&Model)`;
+  `VariantError::Overlay(OverlayError)` with `OverlayField` and
+  `OverlayErrorKind`; `Profile::lay_variant` and
+  `Profile::lay_overlay`.
+- **Capability `VariantLayouts` (26).** A pad without it drops keys 4
+  and 5 and reports them as ignored.
+- **`Apply` errors** of an overlay: 200 (the Fn key), 201 (a key not on
+  the model), 202 (a key twice), 203 (a macro index of 16 or more), at
+  `variant[id].map` or `variant[id].shift`.
+- **Channel minor 2:** `Hello` gives `minor: 2`. The fixtures
+  `01-hello.rep.cbor` and `01-hello-variants.rep.cbor` changed (the
+  minor and capability 26). New fixture: `variant-layout.cbor`.
+- The guide pages: `docs/guide/variants.md`.
+
 ## 2026.46
 
 The first release. Commit: the `Release: 2026.46` commit, tag
