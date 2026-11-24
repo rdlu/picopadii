@@ -51,9 +51,37 @@ impl Service {
         self.restart_pending
     }
 
-    /// What the input loop runs: the game slot when it is set.
-    pub fn runtime(&self, cfg: &Config, env: &Env) -> Runtime {
-        Runtime::of(&cfg.global, self.game.as_ref().unwrap_or(&cfg.profile), env.model, env.running)
+    /// What the input loop runs: the game slot when it is set, with the
+    /// running variant's key map overlay ([`Self::running_profile`]).
+    #[inline(never)]
+    pub fn runtime(&mut self, cfg: &Config, env: &Env) -> Runtime {
+        Runtime::of(&cfg.global, self.running_profile(cfg, env.model), env.model, env.running)
+    }
+
+    /// The profile as the input loop runs it (2026-11-24, configuration
+    /// §7.1.2): [`Self::profile`] with the key map overlay of its running
+    /// variant laid over it, when that variant's bytes are decoded
+    /// ([`Self::running_record`]). The section reads keep the stored
+    /// records.
+    ///
+    /// Not inlined, and the copy goes into the static in place: a
+    /// profile is about 1.5 KB, and core 1's stack is small.
+    #[inline(never)]
+    pub fn running_profile<'a>(&'a mut self, cfg: &'a Config, model: &Model) -> &'a Profile {
+        let laid = self.layout_of.is_some_and(|of| of == self.running_macros(cfg));
+        let base = self.game.as_ref().unwrap_or(&cfg.profile);
+        if !laid {
+            return base;
+        }
+        let merged = match &mut self.merged {
+            Some(m) => {
+                m.clone_from(base);
+                m
+            }
+            empty => empty.insert(base.clone()),
+        };
+        merged.lay_overlay(&self.layout.map, &self.layout.shift, model);
+        merged
     }
 
     /// The status numbers; `layer`: the system layer is open.

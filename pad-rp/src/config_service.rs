@@ -590,6 +590,9 @@ impl State {
 
     /// A new runtime for the input loop (the game slot's when it is
     /// set), and the actions the events name.
+    /// Not inlined: its runtime stays out of the frames of the async
+    /// callers on core 1's stack (2026-11-24, the overlay's second call).
+    #[inline(never)]
     fn post(&mut self, cfg: &Config) {
         let rt = self.svc.runtime(cfg, &self.env);
         self.settings = rt.settings;
@@ -602,7 +605,11 @@ impl State {
             self.macros = None;
         }
         post_runtime(rt);
-        link::set_actions(channel::Actions::of(self.svc.profile(cfg), &board::MODEL, self.running));
+        link::set_actions(channel::Actions::of(
+            self.svc.running_profile(cfg, &board::MODEL),
+            &board::MODEL,
+            self.running,
+        ));
     }
 
     /// Hands the lights a new [`LightsConfig`] when the effect, the
@@ -670,8 +677,14 @@ impl State {
         }
         let mut buf = [0u8; padii_config::MAX_SECTION_LEN];
         let n = self.svc.running_macros_bytes(cfg, want, &mut self.storage, &mut buf).await;
+        let laid = self.svc.layout_of();
         post_macros(self.svc.running_record(want, &buf[..n]));
         self.macros = Some(want);
+        // The variant's key map overlay (2026-11-24): the same bytes give
+        // it, so core 0 gets the runtime again when it changed.
+        if self.svc.layout_of() != laid {
+            self.post(cfg);
+        }
     }
 
     async fn switch(&mut self, cfg: &mut Config, slot: u8) {
@@ -1073,7 +1086,7 @@ pub async fn run(boot: &'static mut Boot, running: Mode, relay_back: Option<Mode
     if running.has_channel() {
         Shared.with(|f| f.set_keys(board::MODEL.keys.iter().map(|k| (k.gpio, k.id.0))));
     }
-    link::set_actions(channel::Actions::of(st.svc.profile(cfg), &board::MODEL, running));
+    link::set_actions(channel::Actions::of(st.svc.running_profile(cfg, &board::MODEL), &board::MODEL, running));
     channel::publish(&Shared, st.svc, cfg, &env, false);
     screen::game::publish(st.svc.game_active(), st.svc.game_images());
     publish(cfg, st.svc.unsaved(cfg), st.settings, running, None);

@@ -192,9 +192,9 @@ pub(super) fn variant_use<S: Storage>(storage: &mut S) -> Option<VariantUse> {
 
 impl Service {
     /// Pass 1 of `Apply` for the variant sections: each one that is not
-    /// empty decodes, checks, and fits 1024 bytes in its canonical
-    /// encoding.
-    pub(super) fn check_variants(&mut self, sections: &[Staged]) -> Result<(), Error> {
+    /// empty decodes, checks (its key map overlay against `model` too,
+    /// 2026-11-24), and fits 1024 bytes in its canonical encoding.
+    pub(super) fn check_variants(&mut self, sections: &[Staged], model: &Model) -> Result<(), Error> {
         for s in sections {
             let Some(id) = s.section.variant() else { continue };
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
@@ -203,6 +203,7 @@ impl Service {
             }
             decode_variant_into(bytes, &mut self.variant_record).map_err(|e| Error::from_codec(&e))?;
             self.variant_record.check().map_err(|e| variant_error(id, &e))?;
+            self.variant_record.check_model(model).map_err(|e| variant_error(id, &e))?;
             let mut n = Count(0);
             if minicbor::encode(&self.variant_record, &mut n).is_err() || n.0 > MAX_VARIANT_LEN {
                 return Err(Error::with_text(Code::BadLength));

@@ -164,13 +164,30 @@ impl Service {
     /// The macros of `bytes` for the player ([`decode_running`]), decoded
     /// into the service's record; `None` for no macros. `want` tells a
     /// variant's bytes (a `VariantRecord`) from a macros section.
+    ///
+    /// A variant's key map overlay (2026-11-24) is kept for `want`
+    /// ([`Self::running_profile`]); other bytes clear it.
     pub fn running_record(&mut self, want: RunningMacros, bytes: &[u8]) -> Option<&MacrosRecord> {
+        self.layout_of = None;
         if want.variant.is_some() {
             let rec = &mut self.variant_record;
-            let ok = !bytes.is_empty() && decode_variant_into(bytes, rec).is_ok() && !rec.macros.is_empty();
+            let decoded = !bytes.is_empty() && decode_variant_into(bytes, rec).is_ok();
+            if decoded && rec.has_overlay() {
+                self.layout.map.clone_from(&rec.map);
+                self.layout.shift.clone_from(&rec.shift);
+                self.layout_of = Some(want);
+            }
+            let ok = decoded && !self.variant_record.macros.is_empty();
             return ok.then_some(&self.variant_record.macros);
         }
         decode_running(bytes, &mut self.macros_record).then_some(&self.macros_record)
+    }
+
+    /// The [`RunningMacros`] whose key map overlay is laid now; `None`:
+    /// none. A change after [`Self::running_record`] means that core 0
+    /// needs the runtime again.
+    pub fn layout_of(&self) -> Option<RunningMacros> {
+        self.layout_of
     }
 
     /// The hash of a slot's macros in RAM (`None`: none).

@@ -643,12 +643,23 @@ impl Profile {
     /// a key that is not on `model`, or its Fn key. So is a shift entry
     /// over a full shift layer. A host uses this to show the merged map.
     pub fn lay_variant(&mut self, v: &VariantRecord, model: &Model) {
+        self.lay_overlay(&v.map, &v.shift, model);
+    }
+
+    /// [`Self::lay_variant`] with the two maps only: for a caller that
+    /// keeps the overlay and not the whole variant record.
+    pub fn lay_overlay(
+        &mut self,
+        map: &KeyMap<KeyAction, MAX_MAP_KEYS>,
+        shift: &KeyMap<KeyAction, MAX_SHIFT_KEYS>,
+        model: &Model,
+    ) {
         let fits = |k: KeyId| model.key(k).is_some() && model.fn_key != Some(k);
-        for (k, a) in v.map.iter().filter(|(k, _)| fits(*k)) {
+        for (k, a) in map.iter().filter(|(k, _)| fits(*k)) {
             // A key of the model is in a resolved map: `set` replaces it.
             let _ = self.map.set(k, *a);
         }
-        for (k, a) in v.shift.iter().filter(|(k, _)| fits(*k)) {
+        for (k, a) in shift.iter().filter(|(k, _)| fits(*k)) {
             // Over a full layer of other keys: skipped (above).
             let _ = self.shift.set(k, *a);
         }

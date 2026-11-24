@@ -68,6 +68,8 @@ pub fn capabilities(env: &Env) -> CapSet {
         Cap::CaptureArm,
         // The variants (2026-11-11).
         Cap::Variants,
+        // The key map overlay of a variant (2026-11-24).
+        Cap::VariantLayouts,
     ] {
         c = c.with_cap(cap);
     }

@@ -405,6 +405,18 @@ pub struct Service {
     /// The record that every variant decode writes (about 1.8 KB): in the
     /// service's static, never on core 1's stack (design §10.9.1).
     variant_record: padii_config::VariantRecord,
+    /// The key map overlay of the running variant (2026-11-24,
+    /// configuration §7.1.2): its `map` and `shift` only, taken when its
+    /// bytes are decoded for the player ([`Service::running_record`]).
+    layout: Layout,
+    /// The [`RunningMacros`] that [`Self::layout`] is for; `None`: no
+    /// overlay. Another running variant (a pick, a switch, a write) does
+    /// not use it.
+    layout_of: Option<RunningMacros>,
+    /// The running profile with the overlay laid over it
+    /// ([`Service::running_profile`]): in the service's static, not on
+    /// core 1's stack.
+    merged: Option<Profile>,
     /// `SelectVariant`'s pick for the running profile; `None`: the
     /// profile's default variant.
     variant_pick: Option<Option<u8>>,
@@ -490,6 +502,19 @@ fn slot_ok(slot: u8, n: usize) -> Result<(), Error> {
 
 const NO_SLOT: SlotInfo =
     SlotInfo { present: false, name: heapless::String::new(), enabled: false, hash: 0, newer: false };
+/// The key map overlay of the running variant (2026-11-24): its `map`
+/// and `shift` only, not a whole variant record (about 300 bytes, not
+/// 2 KB: the service is built at boot).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Layout {
+    pub map: padii_config::KeyMap<padii_config::KeyAction, { padii_config::MAX_MAP_KEYS }>,
+    pub shift: padii_config::KeyMap<padii_config::KeyAction, { padii_config::MAX_SHIFT_KEYS }>,
+}
+
+impl Layout {
+    pub const NONE: Self = Self { map: padii_config::KeyMap::new(), shift: padii_config::KeyMap::new() };
+}
+
 const NO_PRESET: PresetInfo = PresetInfo { present: false, name: heapless::String::new(), hash: 0, newer: false };
 
 impl Service {
@@ -514,6 +539,9 @@ impl Service {
             variant_hashes: variants::Hashes::new(),
             variant_writes: 0,
             variant_record: padii_config::VariantRecord::new(),
+            layout: Layout::NONE,
+            layout_of: None,
+            merged: None,
             variant_pick: None,
             variant_recent: [None; 2],
             variant_last: None,

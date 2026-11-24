@@ -122,7 +122,7 @@ impl Service {
         let has = |n: u8| presets & (1 << n) != 0;
         self.check_images(cfg, sections)?;
         self.check_macros(cfg, sections)?;
-        self.check_variants(sections)?;
+        self.check_variants(sections, env.model)?;
         let mut ignored = Ignored::default();
         for s in sections {
             let bytes = &self.staging[s.start as usize..(s.start + s.len) as usize];
