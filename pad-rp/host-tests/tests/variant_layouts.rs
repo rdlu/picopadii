@@ -161,3 +161,30 @@ fn the_running_variants_overlay_reaches_the_runtime() {
     wake(&mut pad);
     assert_eq!(pad.svc.layout_of(), None);
 }
+
+/// The hardware round's order (2026-11-24): the variant and a profile
+/// with its list in another slot, then a switch to that slot, then a
+/// wake. The overlay must be in the runtime.
+#[test]
+fn a_switch_to_a_slot_with_an_overlay_variant() {
+    let mut flash = MockFlash::new();
+    let mut pad = Pad::boot(&mut flash);
+    let t = pad.hello();
+    let mut seq = 0;
+    let layout = fixture("variant-layout.cbor");
+    ok(&pad.transaction(t, &mut seq, &[(SectionRef::Variant(200), &layout)], false));
+    let mut p = profile_rec(SocdCode::Neutral);
+    p.variants = IdList::of(&[200]);
+    let parts: &[(SectionRef, &[u8])] =
+        &[(SectionRef::Profile(8), &record(&p)), (SectionRef::ProfileMeta(8), &record(&meta_rec("Overlay test")))];
+    ok(&pad.transaction(t, &mut seq, parts, false));
+    seq += 1;
+    pad.done(t, seq, &Request::Save(Save { force: None }));
+    wake(&mut pad);
+    block_on(pad.svc.switch(&mut pad.cfg, &ENV, &mut pad.flash, 8));
+    assert_eq!(pad.cfg.slot, 8);
+    wake(&mut pad);
+    assert_eq!(pad.svc.running_macros(&pad.cfg).variant, Some(200));
+    assert_eq!(pad.svc.layout_of().map(|m| m.variant), Some(Some(200)));
+    assert_eq!(running(&mut pad, keys::B1), Some(KeyAction::Button(Button::North)));
+}

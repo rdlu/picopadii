@@ -918,3 +918,38 @@ build) and 6153 bytes free (the host-port build).
 | U12 | Fn + Capture, Up, then R1 (the next entry's page). Press Back. | The Variant page, then the menu's list (not the layer). Home closes. No unsaved mark. | |
 
 Results (2026-11-11, host-port build `9832e11`): U1 pass (the settings are the same after the flash). U2 to U12 pass (owner). Nothing unsaved at the end.
+
+## Round 17: the key map overlay of a variant (passed 2026-11-24)
+
+The firmware of `main` (`a679c90`, the default build): a variant holds a
+key map overlay (keys 4 and 5,
+[§7.1.2](design/configuration.md#712-variants-2026-11-11),
+[decisions](decisions.md), 2026-11-24). The owner OKs the round, its
+writes (variant 200 and slot 8, P9) and the config restore at the end.
+
+Before the round: config backup `s16-config-20261124-150049.cbor`
+(config hash `0x2d86b680`). The test variant 200 "SF6 Modern":
+`key=b1:north key=r2:none shift=b2:macro-0`, no macros. The test
+profile P9 (slot 8), "Overlay test", lists variant 200 only.
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| V1 | Flash `main`. | The settings are the same. | pass (only the build changed) |
+| V2 | `variant put 200` with the overlay. | The pad reads back the same overlay. | pass |
+| V3 | `variant put 201` with `key=turbo:south`. | Refused: error 200 at `variant[201].map`, the Fn key; nothing written. | pass |
+| V4 | Switch to P9 (the profile layer). Press B1. | North (Y). | first try: A (not reproduced, below); then pass |
+| V5 | Write variant 200 again while P9 runs. Press B1. | Y. | pass |
+| V6 | P1, then P9 again. Press B1. | Y. | pass |
+| V7 | On P1, write variant 200 again; switch to P9; press B1. | Y. | pass |
+| V8 | On P9: R2, B3, Fn + B2. | R2 nothing; B3 its normal action; no turbo toggle. | pass |
+| V9 | `variant select none`. Press B1 and R2. | A and RT: the profile's map. | pass |
+| V10 | On P1: `pad:config-restore` of the backup. | Slot 8 and variant 200 gone; the hash reads back `0x2d86b680`. | pass |
+
+V4: the first press of B1 gave A. The pad ran P9 with variant 200 and
+knew its hash. V5 to V7 did not repeat it, also in the same order as
+the first try (V7). The owner says that the first test steps were
+possibly not clear. Not reproduced: no fault recorded. A host test
+(`a_switch_to_a_slot_with_an_overlay_variant`) covers the order.
+
+End state: build `a679c90ceffb`, XInput++, P1, nothing unsaved,
+variants 1 to 3, the config equal to the backup.
