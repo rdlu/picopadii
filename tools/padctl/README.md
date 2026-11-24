@@ -533,6 +533,7 @@ pad:host-delay` runs it.
 | `variant put ID FILE` | writes FILE (a variant record, CBOR) as the variant. The pad checks it |
 | `variant delete ID` | removes the variant |
 | `variant select ID` | the running profile's variant, in RAM. ID must be in the profile's list; `none`: no variant |
+| `variant make FILE NAME [short=S] [macros=MFILE] [key=KEY:ACTION]... [shift=KEY:ACTION]...` | a new FILE with a variant, with no pad; `key=` and `shift=` are its key map overlay |
 
 A variant (2026-11-11) is a named list of up to 16 macros, for
 example the moves of one fighting game character. The pad keeps up to
@@ -544,6 +545,10 @@ A profile names its variants with `set profile SLOT variants=7,9`. The
 first ID is the profile's default variant. With a list, the active
 variant's macros replace the slot's macros. `favourites=9` names up to
 6 variants for the menu.
+
+A variant's key map overlay (2026-11-24): each `key=KEY:ACTION` or
+`shift=KEY:ACTION` of `variant make` replaces the profile's action for
+that key while the variant is active. The Fn key cannot be in it.
 
 ## The capture log
 

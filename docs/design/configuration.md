@@ -685,8 +685,8 @@ has now. A 1 KB variant needs about 3 KB of statics (now about 1.6 KB for
 the edit of the steps. It sends variants to the pad and puts a list into a
 profile. On a console with no PC, the variants on the pad work alone.
 
-**Layouts in a variant** (owner, 2026-11-11; the plan since 2026-11-24,
-in work: the wire is built, the pad is next). A profile is a game or a
+**Layouts in a variant** (owner, 2026-11-11; **built** 2026-11-24: the
+wire, the pad and padctl; the hardware round is next). A profile is a game or a
 class of similar games, and its variants are the versions in it. So a
 variant holds more than moves: a part of the key map.
 

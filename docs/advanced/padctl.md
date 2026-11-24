@@ -349,7 +349,7 @@ The [game slot](game-slot.md) page tells how it works.
 | `variant put ID FILE` | writes FILE (a variant record, CBOR) as the variant. The pad checks it |
 | `variant delete ID` | removes the variant |
 | `variant select ID` | the running profile's variant, in RAM. ID must be in the profile's list; `none`: no variant |
-| `variant make FILE NAME [short=S] [macros=MFILE]` | a new FILE with a variant, with no pad: NAME (at most 20 characters), the layer's short name S (at most 6 bytes), the macros of MFILE (`macros get`). Then `variant put` |
+| `variant make FILE NAME [short=S] [macros=MFILE] [key=KEY:ACTION]... [shift=KEY:ACTION]...` | a new FILE with a variant, with no pad: NAME (at most 20 characters), the layer's short name S (at most 6 bytes), the macros of MFILE (`macros get`), and a key map overlay (below). Then `variant put` |
 
 A variant (2026-11-11) is a named list of up to 16 macros, for
 example the moves of one fighting game character. The pad keeps up to
@@ -362,6 +362,15 @@ A profile names its variants with `set profile SLOT variants=7,9`. The
 first ID is the profile's default variant. With a list, the active
 variant's macros replace the slot's macros. `favourites=9` names up to
 6 variants for the menu.
+
+A variant can also hold a **key map overlay** (2026-11-24): `key=` and
+`shift=` entries, as `set profile` takes them (`key=b1:north`,
+`shift=b2:macro-0`). While the variant is active, each entry replaces
+the profile's action for that key. The other keys, SOCD, the D-pad
+mode and the Fn tap stay the profile's. The Fn key cannot be in an
+overlay. The pad checks the keys against its model at `variant put`.
+`variant get` shows the overlay as `overlay map:` and `overlay shift:`
+lines. `get profile` shows the profile's own map, not the merged one.
 
 ### The capture log
 

@@ -12,6 +12,7 @@ same: Fn + <kbd>B1</kbd> stays "special move 1" for each character.
 - A **profile** is the set-up for a game: the mode, the keys, the
   LEDs. See [profiles](profiles.md).
 - A **variant** is the moves: one character, one class, one weapon.
+  A variant can also change some keys (below).
 
 The pad keeps up to 256 variants in their own part of the flash. A
 firmware update keeps them.
@@ -47,7 +48,29 @@ these steps:
 
 When a profile has a variant list, the active variant's macros replace
 the profile's own macros. A profile with no list uses its own macros,
-as before. See [padctl](../advanced/padctl.md#the-variants) for all the
+as before.
+
+## Change keys with a variant
+
+A variant can also hold a **key map overlay**: new actions for some
+keys. While the variant is active, each key in the overlay does the
+overlay's action. The other keys do the profile's actions. Use it for
+a version of a game with another layout, for example the "Modern"
+controls of a fighting game.
+
+- `key=KEY:ACTION` changes the key's action. `shift=KEY:ACTION` changes
+  its action with Fn held. The actions are the same as in
+  [profiles](profiles.md).
+- SOCD, the D-pad mode and the Fn tap stay the profile's.
+- The Fn key cannot be in an overlay.
+- A variant can have an overlay and no macros.
+
+```sh
+padctl variant make modern.cbor "SF6 Modern" key=b1:north key=r2:none shift=b2:macro-0
+padctl variant put 2 modern.cbor
+```
+
+The game screen's labels still show the profile's actions. See [padctl](../advanced/padctl.md#the-variants) for all the
 commands.
 
 ## Pick a variant

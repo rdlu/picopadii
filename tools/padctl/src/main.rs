@@ -168,9 +168,11 @@ const USAGE: &str = "usage: padctl [--sys DIR] <command>
   variant delete ID           remove the variant from the pad's flash
   variant select ID|none      the running profile's variant, in RAM: ID must be in the profile's
                               variants list (set profile SLOT variants=7,9); none: no variant
-  variant make FILE NAME [short=S] [macros=MFILE]
+  variant make FILE NAME [short=S] [macros=MFILE] [key=KEY:ACTION]... [shift=KEY:ACTION]...
                               a new FILE with a variant (no pad): NAME (at most 20 characters),
-                              the layer's short name S (6 bytes), the macros of MFILE (macros get)
+                              the layer's short name S (6 bytes), the macros of MFILE (macros get),
+                              and a key map overlay: each key= or shift= entry replaces the
+                              profile's action for that key while the variant is active
   save [--force]              save the RAM config to the flash
   revert                      drop every unsaved change (RAM from the flash again)
   backup FILE                 config backup: the global settings, every profile slot (with its
@@ -772,12 +774,13 @@ fn variant_put(sys: &Path, n: &str, file: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// `variant make FILE NAME [short=S] [macros=FILE]` (2026-11-11): no
-/// pad, a new file only.
+/// `variant make FILE NAME [short=S] [macros=FILE] [key=K:A]...
+/// [shift=K:A]...` (2026-11-11; the overlay 2026-11-24): no pad, a new
+/// file only.
 fn variant_make(file: &str, name: &str, rest: &[&str]) -> Result<(), String> {
-    let (short, macros) = variant::make_options(rest)?;
+    let (short, macros, overlay) = variant::make_options(rest)?;
     let macros = macros.map(|p| std::fs::read(&p).map_err(|e| format!("{p}: {e}"))).transpose()?;
-    let bytes = variant::make(name, short.as_deref(), macros.as_deref())?;
+    let bytes = variant::make(name, short.as_deref(), macros.as_deref(), &overlay)?;
     let mut out = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
