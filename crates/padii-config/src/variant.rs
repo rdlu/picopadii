@@ -5,13 +5,21 @@
 //! flash area of its own, not in the settings map: it is saved at once
 //! and `Save` and `Revert` do not touch it.
 //!
-//! **CBOR**: `{0: schema, 1: name, ? 2: short, 3: [* macro / null]}`. The
-//! macro list has the format of the macros section's field 1
-//! ([`crate::macros`]), with no change. The name is at most
-//! [`VARIANT_NAME_CHARS`] characters and [`VARIANT_NAME_LEN`] bytes; the
-//! short name, for the variant layer's labels, at most
-//! [`VARIANT_SHORT_LEN`] bytes. Keys 4 and 5 stay free for a key map
-//! overlay later. A reader skips an unknown field.
+//! **CBOR**: `{0: schema, 1: name, ? 2: short, 3: [* macro / null], ? 4:
+//! map, ? 5: shift}`. The macro list has the format of the macros
+//! section's field 1 ([`crate::macros`]), with no change. The name is at
+//! most [`VARIANT_NAME_CHARS`] characters and [`VARIANT_NAME_LEN`] bytes;
+//! the short name, for the variant layer's labels, at most
+//! [`VARIANT_SHORT_LEN`] bytes. A reader skips an unknown field.
+//!
+//! **The key map overlay** (owner, 2026-11-24, configuration §7.1.2):
+//! keys 4 and 5 have the format of a profile's fields 1 (`map`) and 8
+//! (`shift`). While the variant is active, each entry replaces the
+//! profile's action for that key ([`crate::Profile::lay_variant`]); the
+//! other keys keep the profile's. SOCD, the D-pad mode and the Fn key
+//! stay the profile's. An empty map and an absent key have the same
+//! meaning: no overlay. The encoder leaves an empty map out, so the
+//! bytes, and the hash, have one form.
 //!
 //! **The limits**: 16 macros, 128 steps, [`MAX_VARIANT_LEN`] bytes. As
 //! for the macros, the pad keeps the canonical encoding of the decoded
@@ -20,15 +28,21 @@
 //! The record is about 1.8 KB: decode it in place
 //! ([`decode_variant_into`]) into a record that lives in a static.
 
+use crate::codes::KeyAction;
+use crate::keymap::KeyMap;
 use crate::macros::{MacroError, MacrosRecord, decode_list, definite};
 use crate::section::{CodecError, Record};
 use crate::text::{WireText, char_count};
-use crate::{MAX_VARIANT_LEN, SCHEMA_VERSION, VARIANT_NAME_CHARS, VARIANT_NAME_LEN, VARIANT_SHORT_LEN};
+use crate::{
+    MAX_MACROS, MAX_MAP_KEYS, MAX_SHIFT_KEYS, MAX_VARIANT_LEN, SCHEMA_VERSION, VARIANT_NAME_CHARS, VARIANT_NAME_LEN,
+    VARIANT_SHORT_LEN,
+};
 use core::fmt;
 use heapless::Vec;
 use minicbor::decode::{self, Decoder};
 use minicbor::encode::{self, Encoder, Write};
 use minicbor::{Decode, Encode};
+use padii_boards::{KeyId, Model};
 
 /// A variant: its name, its short name and its macros.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -42,6 +56,10 @@ pub struct VariantRecord {
     pub short: Option<WireText<VARIANT_SHORT_LEN>>,
     /// The macros, by index. Their own `schema` is not used.
     pub macros: MacrosRecord,
+    /// Key 4: the overlay on the profile's key map. Empty: none.
+    pub map: KeyMap<KeyAction, MAX_MAP_KEYS>,
+    /// Key 5: the overlay on the profile's shift layer. Empty: none.
+    pub shift: KeyMap<KeyAction, MAX_SHIFT_KEYS>,
 }
 
 impl Default for VariantRecord {
@@ -62,6 +80,59 @@ pub enum VariantError {
     ShortTooLong,
     /// A macro that does not pass its check.
     Macro(MacroError),
+    /// An entry of the key map overlay that does not pass its check.
+    Overlay(OverlayError),
+}
+
+/// The overlay of a variant: key 4 ([`Self::Map`]) or key 5
+/// ([`Self::Shift`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OverlayField {
+    Map,
+    Shift,
+}
+
+impl OverlayField {
+    /// The field's name in an error path: `map`, `shift`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Map => "map",
+            Self::Shift => "shift",
+        }
+    }
+}
+
+/// Why an overlay entry is refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OverlayErrorKind {
+    /// The key is in the overlay twice.
+    Twice,
+    /// A macro index of [`MAX_MACROS`] or more.
+    MacroIndex,
+    /// The key is not a key of the model.
+    NotOnModel,
+    /// The model's Fn key: it cannot move.
+    FnKey,
+}
+
+/// An overlay entry that is refused: the field, the key and why.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OverlayError {
+    pub field: OverlayField,
+    pub key: KeyId,
+    pub kind: OverlayErrorKind,
+}
+
+impl fmt::Display for OverlayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (field, key) = (self.field.name(), self.key.0);
+        match self.kind {
+            OverlayErrorKind::Twice => write!(f, "{field}: key {key} is set twice"),
+            OverlayErrorKind::MacroIndex => write!(f, "{field}: key {key} has a macro index over {}", MAX_MACROS - 1),
+            OverlayErrorKind::NotOnModel => write!(f, "{field}: key {key} is not on the model"),
+            OverlayErrorKind::FnKey => write!(f, "{field}: key {key} is the Fn key, which cannot move"),
+        }
+    }
 }
 
 impl fmt::Display for VariantError {
@@ -71,6 +142,7 @@ impl fmt::Display for VariantError {
             Self::NameTooLong => write!(f, "longer than {VARIANT_NAME_CHARS} characters or {VARIANT_NAME_LEN} bytes"),
             Self::ShortTooLong => write!(f, "longer than {VARIANT_SHORT_LEN} bytes"),
             Self::Macro(e) => e.fmt(f),
+            Self::Overlay(e) => e.fmt(f),
         }
     }
 }
@@ -80,7 +152,43 @@ impl VariantRecord {
     pub const fn new() -> Self {
         let mut macros = MacrosRecord::new();
         macros.schema = None;
-        Self { schema: Some(SCHEMA_VERSION), name: WireText::Ok(heapless::String::new()), short: None, macros }
+        Self {
+            schema: Some(SCHEMA_VERSION),
+            name: WireText::Ok(heapless::String::new()),
+            short: None,
+            macros,
+            map: KeyMap::new(),
+            shift: KeyMap::new(),
+        }
+    }
+
+    /// Whether the variant has a key map overlay (key 4 or 5).
+    pub fn has_overlay(&self) -> bool {
+        !self.map.is_empty() || !self.shift.is_empty()
+    }
+
+    /// The overlay's entries: key 4's, then key 5's.
+    fn overlay_entries(&self) -> impl Iterator<Item = (OverlayField, KeyId, &KeyAction)> {
+        let map = self.map.iter().map(|(k, a)| (OverlayField::Map, k, a));
+        map.chain(self.shift.iter().map(|(k, a)| (OverlayField::Shift, k, a)))
+    }
+
+    /// The check of the overlay against `model`: each key is a key of
+    /// the model and is not its Fn key. [`Self::check`] does the checks
+    /// that need no model. The pad does both on a write; a host can do
+    /// both before it sends.
+    pub fn check_model(&self, model: &Model) -> Result<(), VariantError> {
+        for (field, key, _) in self.overlay_entries() {
+            let kind = if model.key(key).is_none() {
+                OverlayErrorKind::NotOnModel
+            } else if model.fn_key == Some(key) {
+                OverlayErrorKind::FnKey
+            } else {
+                continue;
+            };
+            return Err(VariantError::Overlay(OverlayError { field, key, kind }));
+        }
+        Ok(())
     }
 
     /// The name; empty when it came in too long.
@@ -104,8 +212,10 @@ impl VariantRecord {
     }
 
     /// The check of a write over the channel: a name of 1 to 20
-    /// characters, a short name that fits, and macros that pass
-    /// [`MacrosRecord::check`].
+    /// characters, a short name that fits, macros that pass
+    /// [`MacrosRecord::check`], and an overlay with each key once and
+    /// macro indexes below [`MAX_MACROS`]. [`Self::check_model`] checks
+    /// the overlay's keys against the model.
     pub fn check(&self) -> Result<(), VariantError> {
         match &self.name {
             WireText::TooLong(_) => return Err(VariantError::NameTooLong),
@@ -116,13 +226,33 @@ impl VariantRecord {
         if let Some(WireText::TooLong(_)) = self.short {
             return Err(VariantError::ShortTooLong);
         }
-        self.macros.check().map_err(VariantError::Macro)
+        self.macros.check().map_err(VariantError::Macro)?;
+        let twice = |field, key| VariantError::Overlay(OverlayError { field, key, kind: OverlayErrorKind::Twice });
+        if let Some(k) = self.map.duplicate() {
+            return Err(twice(OverlayField::Map, k));
+        }
+        if let Some(k) = self.shift.duplicate() {
+            return Err(twice(OverlayField::Shift, k));
+        }
+        for (field, key, action) in self.overlay_entries() {
+            if let KeyAction::Macro(n) = action
+                && usize::from(*n) >= MAX_MACROS
+            {
+                return Err(VariantError::Overlay(OverlayError { field, key, kind: OverlayErrorKind::MacroIndex }));
+            }
+        }
+        Ok(())
     }
 }
 
 impl<C> Encode<C> for VariantRecord {
     fn encode<W: Write>(&self, e: &mut Encoder<W>, ctx: &mut C) -> Result<(), encode::Error<W::Error>> {
-        e.map(u64::from(self.schema.is_some()) + 2 + u64::from(self.short.is_some()))?;
+        let fields = u64::from(self.schema.is_some())
+            + 2
+            + u64::from(self.short.is_some())
+            + u64::from(!self.map.is_empty())
+            + u64::from(!self.shift.is_empty());
+        e.map(fields)?;
         if let Some(s) = self.schema {
             e.u8(0)?.u16(s)?;
         }
@@ -133,7 +263,17 @@ impl<C> Encode<C> for VariantRecord {
             s.encode(e, ctx)?;
         }
         e.u8(3)?;
-        self.macros.encode_list(e)
+        self.macros.encode_list(e)?;
+        // An empty overlay is no overlay: left out, so it has one form.
+        if !self.map.is_empty() {
+            e.u8(4)?;
+            self.map.encode(e, ctx)?;
+        }
+        if !self.shift.is_empty() {
+            e.u8(5)?;
+            self.shift.encode(e, ctx)?;
+        }
+        Ok(())
     }
 }
 
@@ -143,6 +283,8 @@ fn decode_into(d: &mut Decoder<'_>, rec: &mut VariantRecord) -> Result<(), decod
     rec.name = WireText::Ok(heapless::String::new());
     rec.short = None;
     rec.macros.clear();
+    rec.map = KeyMap::new();
+    rec.shift = KeyMap::new();
     let mut seen_list = false;
     for _ in 0..definite(d.map()?)? {
         match d.u64()? {
@@ -154,6 +296,8 @@ fn decode_into(d: &mut Decoder<'_>, rec: &mut VariantRecord) -> Result<(), decod
                 decode_list(d, &mut rec.macros)?;
             }
             3 => return Err(decode::Error::message("two macro lists")),
+            4 => rec.map = KeyMap::decode(d, &mut ())?,
+            5 => rec.shift = KeyMap::decode(d, &mut ())?,
             _ => d.skip()?,
         }
     }

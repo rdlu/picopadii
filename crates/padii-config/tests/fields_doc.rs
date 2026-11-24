@@ -310,16 +310,21 @@ fn macros() {
 /// A variant (2026-11-11): not a derived record, as the macros.
 #[test]
 fn variant_record() {
-    let rec = VariantRecord { name: WireText::new("x").unwrap(), short: WireText::new("x"), ..VariantRecord::new() };
+    let mut rec =
+        VariantRecord { name: WireText::new("x").unwrap(), short: WireText::new("x"), ..VariantRecord::new() };
+    // The overlay (2026-11-24): one key in each field, so both encode.
+    rec.map.set(padii_boards::KeyId(4), KeyAction::None).unwrap();
+    rec.shift.set(padii_boards::KeyId(5), KeyAction::None).unwrap();
     let bytes = encode(&rec);
-    assert_eq!(keys_at(&mut Decoder::new(&bytes)), [0, 1, 2, 3]);
+    assert_eq!(keys_at(&mut Decoder::new(&bytes)), [0, 1, 2, 3, 4, 5]);
     let page = page();
     let rows: Vec<(String, String)> =
         table(&page, "## Variant").into_iter().map(|r| (r[0].clone(), r[1].clone())).collect();
-    let want: Vec<(String, String)> = [("0", "schema"), ("1", "name"), ("2", "short"), ("3", "macros")]
-        .iter()
-        .map(|(i, n)| (i.to_string(), format!("`{n}`")))
-        .collect();
+    let want: Vec<(String, String)> =
+        [("0", "schema"), ("1", "name"), ("2", "short"), ("3", "macros"), ("4", "map"), ("5", "shift")]
+            .iter()
+            .map(|(i, n)| (i.to_string(), format!("`{n}`")))
+            .collect();
     assert_eq!(rows, want);
 }
 

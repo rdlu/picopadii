@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 mod variants;
 use variants::variant_samples;
-pub use variants::variant_scorpion;
+pub use variants::{variant_layout, variant_scorpion};
 
 pub fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -1484,6 +1484,7 @@ pub fn samples() -> Vec<Sample> {
     ]);
     v.push(Sample { name: "macros-fireball.cbor".into(), rule: Rule::Macros, bytes: fireball.to_vec() });
     v.push(Sample { name: "variant-scorpion.cbor".into(), rule: Rule::Variant, bytes: variant_scorpion() });
+    v.push(Sample { name: "variant-layout.cbor".into(), rule: Rule::Variant, bytes: variant_layout() });
     v.extend(variant_samples());
     // The relay's delays (2026-11-12): a read, a read with the reset, and
     // a reply of 1000 copies over 12 s (made-up counts: the layout only).

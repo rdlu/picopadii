@@ -20,6 +20,29 @@ decision. Each line links to the section that has the details.
 | Switch Pro `bInterval` 1 (builder, 2026-11-12) | The S16's Switch Pro identity keeps `bInterval` 8 (the genuine Pro's). 1 ms would cut the relay's added delay by about 3.5 ms in the mean; it changes the pad's own Switch Pro mode for every user too, and no capture shows a Switch with it. A console test decides; the owner decides. | [§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-11-24
+
+- **A variant holds a key map overlay** (owner, 2026-11-24: "for me
+  variants have a bigger meaning: it includes at least the keymap as
+  well"; [§7.1.2](design/configuration.md#712-variants-2026-11-11)).
+  The "Later" proposal of 2026-11-11 is now the plan, in steps: the
+  wire, the pad, padctl, a hardware round.
+  - **The format:** key 4 `map` and key 5 `shift` of the variant, with
+    the format of the profile's fields 1 and 8. Each entry replaces the
+    profile's action for that key while the variant is active. An
+    empty map is no overlay; the encoder leaves it out.
+  - **SOCD and the D-pad mode stay the profile's** (owner, 2026-11-24:
+    "SOCD and D-pad mode are fine for now"). The Fn key cannot be in an
+    overlay. The game screen's labels stay the profile's for now.
+  - **The size:** the overlay counts in the variant's 1024 bytes
+    (owner, 2026-11-24). No new limit.
+  - **The wire:** capability `VariantLayouts` (26). A pad with no such
+    capability drops keys 4 and 5 and reports them as ignored. `Status`
+    gets no new field: the active variant's CRC-32 covers the overlay.
+    The section reads stay the stored records; padii-config's
+    `Profile::lay_variant` gives the merged map to a host.
+  - **The backup** stays format 4: it copies the variant's bytes.
+
 ## 2026-11-13
 
 - **The host port is in the default build, from release 2026.46**

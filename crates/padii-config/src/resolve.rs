@@ -30,7 +30,7 @@ use crate::leds::{
 use crate::record::{GlobalRecord, ModelRecord, ProfileMetaRecord, ProfileRecord};
 use crate::section::{SectionId, Slot};
 use crate::text::{WireText, char_count};
-use crate::variant::IdList;
+use crate::variant::{IdList, VariantRecord};
 use crate::{
     DEFAULT_TURBO_RATE, DEFAULT_ZEN_TAP, ID_LEN, MAX_BOOT_KEYS, MAX_FAVOURITES, MAX_FN_HOLD_MS, MAX_LED_BRIGHTNESS,
     MAX_MAP_KEYS, MAX_PROFILE_VARIANTS, MAX_PROFILES, MAX_SHIFT_KEYS, MAX_TURBO_RATE, MIN_FN_HOLD_MS, MIN_TURBO_RATE,
@@ -631,6 +631,27 @@ impl Profile {
             }
         }
         (pins, self.settings)
+    }
+
+    /// Lays the key map overlay of the active variant `v` over this
+    /// profile (owner, 2026-11-24, configuration §7.1.2): each entry of
+    /// its `map` replaces this profile's action for that key, and each
+    /// entry of its `shift` does the same in the shift layer. The other
+    /// keys, SOCD, the D-pad mode and the Fn tap stay the profile's.
+    ///
+    /// An entry that [`VariantRecord::check_model`] refuses is skipped:
+    /// a key that is not on `model`, or its Fn key. So is a shift entry
+    /// over a full shift layer. A host uses this to show the merged map.
+    pub fn lay_variant(&mut self, v: &VariantRecord, model: &Model) {
+        let fits = |k: KeyId| model.key(k).is_some() && model.fn_key != Some(k);
+        for (k, a) in v.map.iter().filter(|(k, _)| fits(*k)) {
+            // A key of the model is in a resolved map: `set` replaces it.
+            let _ = self.map.set(k, *a);
+        }
+        for (k, a) in v.shift.iter().filter(|(k, _)| fits(*k)) {
+            // Over a full layer of other keys: skipped (above).
+            let _ = self.shift.set(k, *a);
+        }
     }
 
     /// The shift layer as the pipeline runs it (Fn + key, §7.4): `base`

@@ -42,9 +42,9 @@ pub const fn known_fields(section: SectionRef) -> &'static [u64] {
         // array are inside field 1: a later field there is skipped and not
         // listed.
         SectionRef::Macros(_) | SectionRef::GameMacros => &[0, 1],
-        // padii-config's `variant` (2026-11-11): keys 4 and 5 are kept for a
-        // key map overlay, later.
-        SectionRef::Variant(_) => &[0, 1, 2, 3],
+        // padii-config's `variant` (2026-11-11); keys 4 and 5, the key map
+        // overlay, since 2026-11-24.
+        SectionRef::Variant(_) => &[0, 1, 2, 3, 4, 5],
     }
 }
 

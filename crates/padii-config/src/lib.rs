@@ -74,7 +74,10 @@ pub use resolve::{Global, Profile, ProfileMeta, SPECIAL_KEYS, resolve_model, tur
 pub use section::{CodecError, Record, Section, SectionId, Slot, decode_section, encode_section};
 pub use step::{Step, StepError};
 pub use text::{WireText, char_count};
-pub use variant::{IdList, VariantError, VariantRecord, decode_variant_into, encode_variant};
+pub use variant::{
+    IdList, OverlayError, OverlayErrorKind, OverlayField, VariantError, VariantRecord, decode_variant_into,
+    encode_variant,
+};
 
 /// The schema version that this build writes into every record. Fields
 /// are added without a new version (§8.4); the version changes only if

@@ -404,6 +404,8 @@ section's bytes, as the pad keeps them (its canonical encoding).
 | 1 | `name` | text | 1–20 characters, ≤ 80 B | | 2026-11-11 |
 | 2 | `short` | text | ≤ 6 B | the start of the name | 2026-11-11 |
 | 3 | `macros` | `[macro / null]` | ≤ 16 | | 2026-11-11 |
+| 4 | `map` | key map → KeyAction | ≤ 32 keys, not the Fn key | no overlay | 2026-11-24 |
+| 5 | `shift` | key map → KeyAction | ≤ 16 keys, not the Fn key | no overlay | 2026-11-24 |
 
 - Field 3 has the format of the macros section's field 1, with no
   change ("A macro", "A step"). The limits: 16 macros, 128 steps in
@@ -413,7 +415,27 @@ section's bytes, as the pad keeps them (its canonical encoding).
 - `Apply` refuses a variant with no name (`200`), a longer name or
   short name (`204`), and a macro or a step as for the macros section
   (path `variant[7][2].steps[5]`).
-- Keys 4 and 5 are kept for a key map overlay (later).
+- Fields 4 and 5 are the key map overlay (owner, 2026-11-24,
+  capability `VariantLayouts`). They have the format of the profile's
+  fields 1 and 8. While the variant is active, each entry replaces the
+  profile's action for that key. The other keys keep the profile's.
+  SOCD, the D-pad mode and the Fn tap stay the profile's.
+- An empty map and an absent field have the same meaning: no overlay.
+  The encoder leaves an empty map out, so the hash has one form.
+- The overlay counts in the variant's 1024 bytes. A variant with an
+  overlay and no macro is valid (field 3 is `[]`).
+- `Apply` refuses a key that is in the overlay twice, a macro index of
+  16 or more, a key that is not on the model, and the Fn key (path
+  `variant[7].map`). padii-config's `VariantRecord::check` and
+  `check_model` are the same checks for a host.
+- A pad with no `VariantLayouts` drops fields 4 and 5 and reports them
+  as ignored. Its hash then differs from the host's.
+- `Profile::lay_variant` gives the merged map, as the pad runs it. The
+  section reads give the stored records, not the merged map.
+
+Example with an overlay (`variant-layout.cbor`): variant "SF6 Modern",
+no macro; the map puts north on B1 and nothing on R2; the shift layer
+puts macro 0 on B2.
 
 Example (`variant-scorpion.cbor` in padii-proto's `tests/fixtures/`):
 variant "UMK3 Scorpion", short "Scorp", macro 0 "Spear": Back, Back +

@@ -27,7 +27,7 @@
 
 use super::*;
 use crate::channel::macros::macro_error_at;
-use padii_config::{MAX_VARIANT_LEN, VariantError, decode_variant_into, encode_variant};
+use padii_config::{MAX_VARIANT_LEN, OverlayErrorKind, VariantError, decode_variant_into, encode_variant};
 use padii_proto::variant::LIST_ENTRIES;
 use padii_proto::{VariantEntry, VariantList, VariantUse};
 
@@ -167,6 +167,15 @@ fn variant_error(id: u8, e: &VariantError) -> Error {
         VariantError::NoName => (Code::Invalid, "name"),
         VariantError::NameTooLong => (Code::TooLong, "name"),
         VariantError::ShortTooLong => (Code::TooLong, "short"),
+        VariantError::Overlay(o) => {
+            let code = match o.kind {
+                OverlayErrorKind::Twice => Code::KeySetTwice,
+                OverlayErrorKind::MacroIndex => Code::OutOfRange,
+                OverlayErrorKind::NotOnModel => Code::KeyNotOnModel,
+                OverlayErrorKind::FnKey => Code::Invalid,
+            };
+            (code, o.field.name())
+        }
     };
     let mut path = heapless::String::<{ padii_proto::error::PATH_LEN }>::new();
     let _ = write!(path, "variant[{id}].{field}");

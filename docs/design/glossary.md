@@ -265,6 +265,7 @@ weight: 11
 | config backup | A file with every config section that the channel reads and writes (the global section, the profile slots with their game screens and macros, the LED presets), with the model and the config hash. Not a flash backup, which copies the whole flash in BOOTSEL (§8.12). |
 | config hash | The CRC-32 of a config backup's sections, encoded in the canonical order. A restore reads the config back and compares it with the file's (§8.12). |
 | batch (restore) | One transaction and its clears, then one `Save`, in a config restore. One batch: all or nothing (§8.12). |
+| overlay (variant) | The key map overlay: keys 4 and 5 of a variant. While the variant is active, each entry replaces the profile's action for that key, in the key map or the shift layer (§7.1.2). |
 | overlay (config) | The firmware's RAM copy of the changed sections of the slots that are not active, and of the LED presets, until a `Save` (at most 16) (§8.12). |
 | mode host | The host that an input mode is made for (`InputMode::host`): PC, Switch or Switch 2. Another host can take the mode too (§7.4). |
 | short name (mode) | The name of an input mode on the OLED's sidebar, at most 6 characters (`InputMode::short_name`): `Kbd`, `SwPro`, `XIn++`, `Sw2Pro`, `PS3` (§7.4). |

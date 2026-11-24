@@ -90,3 +90,22 @@ pub fn variant_scorpion() -> Vec<u8> {
     v.extend_from_slice(b"Spear");
     v
 }
+
+/// A variant with a key map overlay and no macro (2026-11-24, capability
+/// `VariantLayouts`), from the CDDL: "SF6 Modern"; the map puts north on
+/// B1 (key 4) and nothing on R2 (key 6); the shift layer puts macro 0 on
+/// B2 (key 5).
+pub fn variant_layout() -> Vec<u8> {
+    let mut v = vec![0xA5, 0x00, 0x01, 0x01, 0x6A];
+    v.extend_from_slice(b"SF6 Modern");
+    #[rustfmt::skip]
+    v.extend_from_slice(&[
+        0x03, 0x80,             // 3: no macro
+        0x04, 0xA2,             // 4: map, 2 keys
+        0x04, 0x82, 0x01, 0x03, //   B1: [1, north]
+        0x06, 0x81, 0x00,       //   R2: [0], nothing
+        0x05, 0xA1,             // 5: shift, 1 key
+        0x05, 0x82, 0x0B, 0x00, //   B2: [11, 0], macro 0
+    ]);
+    v
+}

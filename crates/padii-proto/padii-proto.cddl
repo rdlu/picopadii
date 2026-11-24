@@ -417,8 +417,14 @@ macros-section = {
 ; host gives. The bytes of section [0x72, id]: at most 1024 bytes, 128
 ; steps in all. The list has the format of macros-section's field 1. An
 ; Apply saves it at once in its own flash area; Save and Revert do not
-; touch it. An empty Put deletes it. Keys 4 and 5 are kept (a key map
-; overlay, later).
+; touch it. An empty Put deletes it.
+;
+; The key map overlay (2026-11-24, capability VariantLayouts): key 4 has
+; the format of a profile's field 1 (map) and key 5 of its field 8
+; (shift). While the variant is active, each entry replaces the
+; profile's action for that key; the other keys keep the profile's. Each
+; key once; never the model's Fn key. An empty map is no overlay: the
+; encoder leaves it out.
 ;
 ; A profile's field 18 is variant-ids (at most 128: the variants it can
 ; use, in the menu's order; the first is the default) and field 19 is
@@ -430,6 +436,8 @@ variant-section = {
   1: tstr .size (1..80),      ; name: 1-20 characters
   ? 2: tstr .size (0..6),     ; short: the variant layer's label; not set: the start of the name
   3: [0*16 (macro / null)],   ; macros
+  ? 4: { * uint => key-action }, ; map: key ID => action, 1-32 keys (u8 IDs; a validator quirk keeps uint here)
+  ? 5: { * uint => key-action }, ; shift: key ID => action, 1-16 keys
   extra
 }
 

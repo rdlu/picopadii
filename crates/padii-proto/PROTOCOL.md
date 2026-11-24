@@ -1046,6 +1046,7 @@ A host uses a message or a behaviour only when `Hello` lists its number.
 | 23 | `CaptureArm` | `ArmCapture`, `CaptureData.armed`. |
 | 24 | `Variants` | Section `[0x72, id]`, `ListVariants`, `SelectVariant`, `StatusReply` fields 19 to 21, `HelloReply` fields 22 to 24, a profile's fields 18 and 19. |
 | 25 | `RelayDelay` | `RelayDelay`. |
+| 26 | `VariantLayouts` | Keys 4 and 5 of section `[0x72, id]`: the key map overlay of a variant. |
 
 ## Events
 

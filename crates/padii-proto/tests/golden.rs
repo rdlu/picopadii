@@ -269,3 +269,22 @@ fn storage_use_by_hand() {
     ];
     assert!(f.ends_with(&tail), "{f:02x?}");
 }
+
+/// The overlay fixture (2026-11-24) decodes to the keys and actions that
+/// its CDDL comment names.
+#[test]
+fn the_variant_overlay_fixture() {
+    use padii_boards::haute42_cosmox::keys;
+    use padii_config::KeyAction;
+    use padii_config::codes::Button;
+    let r: padii_config::VariantRecord = padii_config::decode_section(&common::variant_layout()).unwrap();
+    assert_eq!(r.name(), "SF6 Modern");
+    assert!(r.macros.is_empty());
+    assert_eq!(r.map.get(keys::B1), Some(&KeyAction::Button(Button::North)));
+    assert_eq!(r.map.get(keys::R2), Some(&KeyAction::None));
+    assert_eq!(r.map.len(), 2);
+    assert_eq!(r.shift.get(keys::B2), Some(&KeyAction::Macro(0)));
+    assert_eq!(r.shift.len(), 1);
+    assert_eq!(r.check(), Ok(()));
+    assert_eq!(r.check_model(&padii_boards::haute42_cosmox::S16), Ok(()));
+}

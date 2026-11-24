@@ -685,10 +685,10 @@ has now. A 1 KB variant needs about 3 KB of statics (now about 1.6 KB for
 the edit of the steps. It sends variants to the pad and puts a list into a
 profile. On a console with no PC, the variants on the pad work alone.
 
-**Later: layouts in a variant** (owner, 2026-11-11). A profile is a game
-or a class of similar games, and its variants are the versions in it. So a
-variant can later hold more than moves: a part of the key map. Proposal for
-that step:
+**Layouts in a variant** (owner, 2026-11-11; the plan since 2026-11-24,
+in work: the wire is built, the pad is next). A profile is a game or a
+class of similar games, and its variants are the versions in it. So a
+variant holds more than moves: a part of the key map.
 
 - Key 4 of the variant: a key map *overlay*, `{key: action}`, with the
   actions of a profile's map. It changes only the keys that it names;
@@ -697,10 +697,23 @@ that step:
 - The rules of the profile's map apply (the Fn key cannot move; SOCD
   and the D-pad mode stay the profile's).
 - The labels (the game screen) can follow, as a later key.
-- So the first version holds macros only, and the format keeps keys 4
+- So the first version held macros only, and the format kept keys 4
   and 5 free for this. The wire name is general from the start:
   the section `Variant(id)`, not a name with "macro" in it, so no
-  rename is necessary later.
+  rename is necessary.
+- **The plan** (owner, 2026-11-24; decision 2026-11-24):
+  - An empty map is no overlay. The encoder leaves it out, so the hash
+    has one form.
+  - The overlay counts in the variant's 1024 bytes. A variant can have
+    an overlay and no macro.
+  - The overlay applies while its variant is active: at plug-in (the
+    default variant), at a pick and at a profile switch. A profile with
+    no `variants` list has no overlay.
+  - The section reads give the stored records. `Profile::lay_variant`
+    (padii-config) gives the merged map to a host.
+  - Capability `VariantLayouts`. A pad with no such capability drops
+    keys 4 and 5. `Status` gets no new field: the active variant's
+    CRC-32 covers the overlay. The backup stays format 4.
 
 **The combo trainer (M10).** A combo is a macro with a time window for
 each step. The trainer can read its combos from the same variants, so one

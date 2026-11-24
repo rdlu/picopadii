@@ -715,10 +715,13 @@ pub enum Cap {
     /// `RelayDelay` (2026-11-12): a build with the host port times the
     /// relay's copies.
     RelayDelay = 25,
+    /// The key map overlay of a variant (2026-11-24): keys 4 and 5 of
+    /// section `[0x72, id]`. A pad with no such capability drops them.
+    VariantLayouts = 26,
 }
 
 impl Cap {
-    pub const ALL: [Cap; 26] = [
+    pub const ALL: [Cap; 27] = [
         Self::Ep0,
         Self::VendorInterface,
         Self::EventPush,
@@ -745,6 +748,7 @@ impl Cap {
         Self::CaptureArm,
         Self::Variants,
         Self::RelayDelay,
+        Self::VariantLayouts,
     ];
 }
 
