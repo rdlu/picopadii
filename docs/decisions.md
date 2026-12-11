@@ -20,6 +20,23 @@ decision. Each line links to the section that has the details.
 | Switch Pro `bInterval` 1 (builder, 2026-11-12) | The S16's Switch Pro identity keeps `bInterval` 8 (the genuine Pro's). 1 ms would cut the relay's added delay by about 3.5 ms in the mean; it changes the pad's own Switch Pro mode for every user too, and no capture shows a Switch with it. A console test decides; the owner decides. | [§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12) |
 | Syncing a host (builder, 2026-10-28) | Not built yet: a counter per section (`global_gen`, one per slot); the reason for the last `config_gen` change (the section and the source); the active profile's hash in `Status`; events for "saved" and "reverted"; the unsaved bits in the `ConfigChanged` event. | [§8.10](design/control-channel.md#810-the-m2-message-set-joint-session-draft-2026-10-26) |
 
+## 2026-12-11
+
+- **A patched embedded-graphics, for `az` 1.3 and `fixed` 1.31** (owner,
+  2026-12-11: the latest version of every dependency).
+  embedded-graphics 0.8.2 and embedded-graphics-core 0.4.1 ask for
+  `az` ~1.2.0, so cargo could not take az 1.3 or fixed 1.31. The copies
+  in `vendor/` (the repository's root) ask for az 1.2; az 1.2 to 1.3 is
+  semver-compatible. The source is not changed. Both workspaces use them
+  through `[patch.crates-io]`. padii-screen's own `Cargo.toml` still
+  asks for crates.io: gamepadii's git dependency does not change. The
+  vendored rp-pio-usb-host asks for the release's `fixed` 1.31 again
+  (the pin to 1.28 of 2026-11-06 is gone). The Credits page names
+  embedded-graphics as a `patched copy`. Remove the patch when an
+  embedded-graphics release accepts az 1.3.
+  ([§10.1](design/rust-stack.md#101-runtime-and-hal),
+  [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
+
 ## 2026-11-24
 
 - **A variant holds a key map overlay** (owner, 2026-11-24: "for me
@@ -1460,7 +1477,7 @@ decision. Each line links to the section that has the details.
   on core 1, not core 0 (the input path). The build runs the system
   clock at 120 MHz (exact PIO dividers); the default stays at 125 MHz.
   The driver is patched to `fixed` 1.28: its 1.31 conflicts with
-  `embedded-graphics` 0.8.2 through `az`. The pad reports what it saw
+  `embedded-graphics` 0.8.2 through `az` (until 2026-12-11). The pad reports what it saw
   with a new request, `HostPort` (25, capability 16), read with
   `padctl host`. The default build has none of it.
   ([§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06),

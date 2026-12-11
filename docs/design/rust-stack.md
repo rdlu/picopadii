@@ -41,6 +41,18 @@ upstream, and remove the patch when a release has them.
    datasheets), and the controller drives the resume signal (§5,
    "Remote wakeup").
 
+**embedded-graphics is patched** (2026-12-11): `vendor/embedded-graphics`
+(0.8.2) and `vendor/embedded-graphics-core` (0.4.1), at the root of the
+repository, ask for `az` 1.2 in place of ~1.2.0. The releases (and
+embedded-graphics' master) ask for ~1.2.0, so cargo cannot take `az` 1.3
+and `fixed` 1.31. az 1.2 to 1.3 is a semver-compatible update. The
+source is not changed. Both workspaces use the copies through
+`[patch.crates-io]` (`Cargo.toml` and `pad-rp/Cargo.toml`). The copies
+are at the root, not in `pad-rp/vendor`, because the host crates use
+them too; the root workspace excludes `vendor`. `crates/padii-screen/Cargo.toml` still asks for the crates.io
+release, so gamepadii's git dependency on padii-screen is not changed.
+Remove the patch when an embedded-graphics release accepts az 1.3.
+
 ### 10.2 USB device
 
 `embassy-usb` 0.6 (2026-03) can express everything the identities need:
@@ -124,16 +136,15 @@ no other change, and the enumeration is already written. Option 2
 (Pico-PIO-USB and TinyUSB through FFI) stays the fallback: it adds a C
 toolchain and a polling shim to the build.
 
-**The patch.** `rp-pio-usb-host` 0.1.0 asks for `fixed` 1.31, which
-needs `az` 1.3. `embedded-graphics` 0.8.2 (the OLED) asks for `az`
-~1.2, so cargo finds no version. The driver uses one function of
-`fixed` (`FixedU32::<U8>::from_bits`), which 1.28 has. So
-`pad-rp/vendor/rp-pio-usb-host` is 0.1.0 with `fixed = "1.28"` and
-without the `defmt` features that it turns on in the embassy crates
-(its code has no defmt). With them, embassy's asserts would lose the
-file and the line in the crash record. `[patch.crates-io]` in
-`pad-rp/Cargo.toml` uses it; remove it when a release takes `fixed`
-1.28, or `embedded-graphics` takes `az` 1.3.
+**The patch.** `pad-rp/vendor/rp-pio-usb-host` is 0.1.0 without the
+`defmt` features that it turns on in the embassy crates (its code has
+no defmt). With them, embassy's asserts would lose the file and the
+line in the crash record. `[patch.crates-io]` in `pad-rp/Cargo.toml`
+uses it. From 2026-11-06 to 2026-12-11 the copy also asked for `fixed`
+1.28 in place of 1.31: fixed 1.31 needs `az` 1.3, and
+`embedded-graphics` 0.8.2 asked for `az` ~1.2. Since 2026-12-11 the
+patched embedded-graphics (§10.1) accepts az 1.3, so the copy asks for
+the release's `fixed` 1.31 again.
 
 Since step 2 (2026-11-07) the vendored copy also has a source patch
 (`src/bus.rs`, `src/embassy.rs`, `src/tx_driver.rs`, each change marked

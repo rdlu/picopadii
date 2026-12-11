@@ -15,6 +15,8 @@ change can break:
   package that depends on them (`cargo metadata`): rustfmt, clippy and
   the tests on those;
 - the no_std crates in that set, built for the RP2040;
+- every package and the firmware when a workspace file (`Cargo.toml`,
+  `Cargo.lock`) or a patched copy in `vendor/` changed;
 - the firmware (`pad-rp`) when a file in it, or in a crate it uses,
   changed: clippy and the build for the RP2040, and the stack frames
   and core 1's deepest chain of the default build and the host port's.
@@ -123,6 +125,11 @@ def plan(files: list[str]) -> list[tuple[str, list[str], Path]]:
             changed.add(name)
         elif f in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", "clippy.toml", "rust-toolchain.toml"):
             changed |= members  # A workspace file: every package.
+            firmware = True
+        elif path.is_relative_to(ROOT / "vendor"):
+            # A patched crates.io copy that both workspaces use (the
+            # [patch] in Cargo.toml and pad-rp/Cargo.toml): every package.
+            changed |= members
             firmware = True
 
     affected = set(changed)

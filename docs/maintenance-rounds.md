@@ -953,3 +953,28 @@ possibly not clear. Not reproduced: no fault recorded. A host test
 
 End state: build `a679c90ceffb`, XInput++, P1, nothing unsaved,
 variants 1 to 3, the config equal to the backup.
+
+## Round 18: az 1.3 and fixed 1.31, a patched embedded-graphics (not run yet)
+
+The branch `deps-graphics` ([decisions](decisions.md), 2026-12-11).
+embedded-graphics 0.8.2 and embedded-graphics-core 0.4.1 are copies in
+`vendor/` that accept `az` 1.3. Both workspaces take az 1.3.0, and the
+firmware takes `fixed` 1.31.0 (was 1.29.0). The vendored rp-pio-usb-host
+asks for fixed 1.31 again. The source of the copies is not changed.
+
+What uses the new crates in the firmware: embedded-graphics (with az)
+draws every OLED page. `fixed` gives the PIO clock dividers: the WS2812
+LEDs (embassy-rp) and the host port's PIO driver (rp-pio-usb-host).
+
+The round flashes the default UF2 (the host-port build). The owner OKs
+the round. The round writes no settings: leave the menu with no save.
+
+| Step | What to do | What to expect |
+|---|---|---|
+| G1 | Flash the default UF2 (`mise run pad:flash`). | The pad answers `Hello` with the new build. `pad:get` shows the same settings as before the flash. |
+| G2 | Plug in with no key held. Look at the splash and the main screen. Press some keys. | The splash, then the main screen as before. The key states change on the screen with the presses. |
+| G3 | Hold Fn for 3 s. Open **Theme**. Press B1 on the Theme row, and move through the 8 themes in the list. Then pick the theme from before. | Each theme draws the page in its fonts, with no broken or cut glyphs. The main screen has the theme from before and no unsaved mark. |
+| G4 | In the menu: **Maintenance**, **Credits**. Scroll to the Code list. | `embedded-graphics 0.8.2`, `patched copy`, then `MIT OR Apache-2.0`. The other rows as before. |
+| G5 | Look at the LEDs, and press some keys. | The LED effect and colours are as before; the press reactions show. |
+| G6 | Plug a USB pad into the host port. Then `mise run pad:host`. | The attach and the device's IDs show, as before. |
+| G7 | Plug the pad into the PC with no key held, and use it in a game or a tester for a minute. | Every key works. The pad does not stall or reset. |

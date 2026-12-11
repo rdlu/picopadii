@@ -107,8 +107,9 @@ def linked(target: str, features: list[str]) -> dict[tuple[str, str], dict]:
 def origin(p: dict) -> str:
     if p["source"] is None:
         path = Path(p["manifest_path"]).parent
-        if path.is_relative_to(ROOT / "pad-rp" / "vendor"):
-            return "vendored, patched (`pad-rp/vendor`)"
+        for vendor in (ROOT / "pad-rp" / "vendor", ROOT / "vendor"):
+            if path.is_relative_to(vendor):
+                return f"vendored, patched (`{vendor.relative_to(ROOT)}`)"
         return "this project"
     if p["source"].startswith("registry+"):
         return "crates.io"

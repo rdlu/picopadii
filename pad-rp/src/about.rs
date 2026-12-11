@@ -31,7 +31,8 @@ pub const CODE: [Credit<'static>; 14] = [
     lib("embassy-time", "0.5.2", "MIT OR Apache-2.0", ""),
     lib("embassy-sync", "0.8.0", "MIT OR Apache-2.0", ""),
     lib("embassy-futures", "0.1.2", "MIT OR Apache-2.0", ""),
-    lib("embedded-graphics", "0.8.2", "MIT OR Apache-2.0", ""),
+    // A copy that accepts az 1.3 (vendor/embedded-graphics, 2026-12-11).
+    lib("embedded-graphics", "0.8.2", "MIT OR Apache-2.0", "patched copy"),
     lib("heapless", "0.9.4", "MIT OR Apache-2.0", ""),
     lib("minicbor", "2.3.1", "BlueOak-1.0.0", ""),
     lib("cortex-m", "0.7.10", "MIT OR Apache-2.0", ""),

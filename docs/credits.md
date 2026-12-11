@@ -65,7 +65,10 @@ this page give it.
 The libraries that the Credits page names (`pad-rp/src/about.rs`). The
 embassy crates are the base of the firmware. The firmware builds a
 patched copy of embassy-rp (`pad-rp/vendor/embassy-rp`, one fix in the
-USB control pipe; [decisions](decisions.md), 2026-11-02).
+USB control pipe; [decisions](decisions.md), 2026-11-02). It also
+builds a copy of embedded-graphics and embedded-graphics-core
+(`vendor/`): their only change lets cargo take `az` 1.3
+([decisions](decisions.md), 2026-12-11).
 
 <!-- credits:main -->
 | Crate | Version | Licence | Note |
@@ -76,7 +79,7 @@ USB control pipe; [decisions](decisions.md), 2026-11-02).
 | embassy-time | 0.5.2 | `MIT OR Apache-2.0` |  |
 | embassy-sync | 0.8.0 | `MIT OR Apache-2.0` |  |
 | embassy-futures | 0.1.2 | `MIT OR Apache-2.0` |  |
-| embedded-graphics | 0.8.2 | `MIT OR Apache-2.0` |  |
+| embedded-graphics | 0.8.2 | `MIT OR Apache-2.0` | patched copy |
 | heapless | 0.9.4 | `MIT OR Apache-2.0` |  |
 | minicbor | 2.3.1 | `BlueOak-1.0.0` |  |
 | cortex-m | 0.7.10 | `MIT OR Apache-2.0` |  |
@@ -101,7 +104,7 @@ this repository (MIT).
 |---|---|---|---|---|
 | aes | 0.9.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | arrayvec | 0.7.9 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| az | 1.2.1 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
+| az | 1.3.0 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
 | bare-metal | 0.2.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | bitfield | 0.13.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | bitflags | 1.3.2 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -133,8 +136,8 @@ this repository (MIT).
 | embassy-time-queue-utils | 0.3.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-usb | 0.6.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-usb-driver | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| embedded-graphics | 0.8.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| embedded-graphics-core | 0.4.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| embedded-graphics | 0.8.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | vendored, patched (`vendor`) |
+| embedded-graphics-core | 0.4.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | vendored, patched (`vendor`) |
 | embedded-hal | 0.2.7 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embedded-hal | 1.0.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embedded-hal-async | 1.0.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -146,7 +149,7 @@ this repository (MIT).
 | embedded-storage | 0.3.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embedded-storage-async | 0.4.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | encode_unicode | 0.3.6 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
-| fixed | 1.29.0 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
+| fixed | 1.31.0 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
 | float-cmp | 0.9.0 | `MIT` | RP2040, RP2350 | crates.io |
 | futures-core | 0.3.34 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | futures-sink | 0.3.34 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
