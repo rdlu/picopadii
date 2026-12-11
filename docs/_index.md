@@ -94,6 +94,25 @@ each difference, checked against the GP2040-CE source.
 
 <div class="hx:mt-16"></div>
 
+{{< hextra/hero-section >}}Silksong: Sea of Sorrow{{< /hextra/hero-section >}}
+
+<div class="hx:mt-6"></div>
+
+<div class="content">
+
+The owner's profile for Silksong and its expansion Sea of Sorrow: a game
+screen with the actions, an LED colour for each action, and a splash of
+a harpoon over the waves. The [Silksong page](guide/silksong.md) gives
+the key map and the padctl commands that put it on your pad.
+
+![The Silksong game screen: Jump and Attack pressed](guide/images/silksong/game-screen.png)
+
+![The Silksong splash: SILKSONG, SEA OF SORROW, the harpoon over the waves](guide/images/silksong/splash.png)
+
+</div>
+
+<div class="hx:mt-16"></div>
+
 {{< hextra/hero-section >}}Select your mode{{< /hextra/hero-section >}}
 
 <div class="hx:mt-6"></div>

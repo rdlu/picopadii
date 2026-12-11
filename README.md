@@ -41,6 +41,12 @@ of the game ([the LEDs guide](docs/guide/leds.md)):
 
 ![The LEDs under the keys, and the main screen at the left](docs/guide/images/photos/s16-oled-and-leds.jpg)
 
+A game profile has its own screen: the actions in boxes, a splash and a
+zen logo. The [Silksong page](docs/guide/silksong.md) is the owner's
+example, for the Sea of Sorrow expansion:
+
+![The Silksong game screen: Jump and Attack pressed](docs/guide/images/silksong/game-screen.png)
+
 ## Rules for implementers
 
 - **Write it cleanly.** Do not port GP2040-CE function by function. Take
