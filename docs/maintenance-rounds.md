@@ -986,21 +986,33 @@ branch `embassy-main`, with round 18's change too (one flash covers both). Every
 embassy's git main: embassy-usb 0.7, embassy-usb-driver 0.3 and
 embassy-sync 0.9. Its embassy-rp has the two fixes of the old patched
 copy ([§10.1](design/rust-stack.md#101-runtime-and-hal),
-[decisions](decisions.md), 2026-12-11). No descriptor changes. Some
-answers on EP0 change ([§10.2](design/rust-stack.md#102-usb-device)).
-A `SET_FEATURE` of remote wakeup stalls in the identities that do not
-declare it. The Switch 2 Pro's `GET_STATUS` is `01 00` (self-powered).
-The host port uses `embassy_usb::host` and the PIO driver on driver
-0.3.
+[decisions](decisions.md), 2026-12-11). The device, configuration,
+string and BOS descriptors do not change. Some answers on EP0 change
+([§10.2](design/rust-stack.md#102-usb-device)):
+
+- `GET_DESCRIPTOR(DEVICE_QUALIFIER)` stalls in every identity (2026.48
+  sent 10 bytes). Windows asks for it at each enumeration.
+- A `SET_FEATURE` of remote wakeup stalls in the identities that do not
+  declare it. The Switch 2 Pro's `GET_STATUS` is `01 00` (self-powered).
+- The halt requests stall on EP0, before `SET_CONFIGURATION`, and with
+  a `wLength` other than 0. `GET_STATUS`, `GET_INTERFACE` and
+  `SET_INTERFACE` to an interface stall before `SET_CONFIGURATION`.
+
+A halt change or a new enable on `0x81` drops the armed report. The
+input loop now sends its state again then, and does not count the
+report as taken (`pad-rp/src/report_in.rs`; E13a, E13b). The host port uses
+`embassy_usb::host` and the PIO driver on driver 0.3.
+
+If a console fails in this round, look at the changed answers first.
 
 Sizes (release, against `main` at `292a766`): the RP2040 default build
-(host port) flash 642,792 bytes (+21,824), RAM 184,294 bytes (+524);
-`-no-port` flash 577,428 (+20,476), RAM 178,710 (+88); the RP2350
-flash 577,600 (+21,424), RAM 181,158 (+352). embassy-usb 0.7 is most
+(host port) flash 642,924 bytes (+21,956), RAM 184,294 bytes (+524);
+`-no-port` flash 577,496 (+20,544), RAM 178,710 (+88); the RP2350
+flash 577,628 (+21,452), RAM 181,158 (+352). embassy-usb 0.7 is most
 of the flash (+12.5 KB), then embassy-rp's USB driver (+5.3 KB).
 The new code in RAM makes core 0's stack smaller. The default build
-has 6,924 bytes free (12,032 before); the host-port `inject` build has
-4,332 (9,752 before;
+has 6,860 bytes free (12,032 before); the host-port `inject` build has
+4,268 (9,752 before;
 [§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12)).
 Both checks pass.
 
@@ -1022,6 +1034,10 @@ sure that the Windows VM does not hold the pad (`win:usb-off`).
 | E10 | The Pro 3 receiver on the host port, the Pro 3 linked. `mise run pad:host`. Then a relay boot on Switch 1, as in the host-port rounds. | `switch: streaming`. The relay works on the Switch. The longest gap and the core 1 wait are not longer than in the host-port rounds of 2026-11-13. | |
 | E11 | The `-host-port-inject` UF2 of this build, then the same UF2 of `7b90492` (2026.48). For each, nothing on the host port: `tools/hwtest/hwtest.py --label <build>-hp-inject --measure`. Flash the default UF2 again at the end. | The two builds give the same numbers: the pass mean within 1 µs, the pass max at most +50 µs, the injected p50 within 0.1 ms. | |
 | E12 | XInput mode: `padctl capture arm`, then a re-plug. Press A three times. `padctl capture get --out <file>`. | The log has each SETUP, each IN and OUT packet and each status, as in a capture of 2026.48. | |
-| E13 | Optional. XInput mode, Linux PC: unbind xpad from interface 0. With pyusb as root, `SET_FEATURE(ENDPOINT_HALT)` on endpoint `0x81` (`ctrl_transfer(0x02, 0x03, 0, 0x81)`). Wait 5 s. Then `CLEAR_FEATURE` (`ctrl_transfer(0x02, 0x01, 0, 0x81)`). Bind xpad again. | While the endpoint is halted, the menu, the OLED and the LEDs still work. After the clear the pad sends reports again, with no re-plug. | |
+| E13 | XInput mode, Linux PC: unbind xpad from interface 0. With pyusb as root, `SET_FEATURE(ENDPOINT_HALT)` on endpoint `0x81` (`ctrl_transfer(0x02, 0x03, 0, 0x81)`). Wait 5 s. Then `CLEAR_FEATURE` (`ctrl_transfer(0x02, 0x01, 0, 0x81)`). | While the endpoint is halted, the menu, the OLED and the LEDs still work. After the clear the pad sends reports again, with no re-plug. | |
+| E13a | Still unbound. Read `0x81` (`read(0x81, 32, 100)`) until a read times out. Hold B1 (Xbox A, the bottom face button); do not read. Then `CLEAR_FEATURE` on `0x81`, with no `SET_FEATURE` first. Then `read(0x81, 32, 500)`, B1 still held. Release B1 and read again. | The read after the clear gives a report with A down (byte 3 has `0x10`), not a timeout. The read after the release gives A up. | |
+| E13b | Read until a timeout again. Hold B1; do not read. Then `SET_FEATURE` and `CLEAR_FEATURE` on `0x81` in one script line. Then `read(0x81, 32, 500)`. Release B1. Bind xpad again. | The read gives a report with A down, not a timeout. | |
 | E14 | The menu: each page, the game screen for 5 minutes, two LED effects. Then the menu's Input mode: change to HID and back. | The OLED never stops and the LEDs move. Each restart gives a new device on the PC; the settings stay. | |
 | E15 | One hour of use in the default mode with a device on the host port. Then `mise run pad:crash`. | No reset in the hour. No crash record. | |
+| E16 | XInput mode and HID mode, Linux PC: `sudo lsusb -v -d <vid:pid>` for each. | No "Device Qualifier" block (2026.48 had one). The descriptors are the same as with 2026.48. | |
+| E17 | Optional, for each console that the owner has: the identity that 2026.48 used on it (HORI on the Switch, PS3 mode on a PS3, XInput on an Xbox 360). Plug in, then 1 minute of play. | The console takes the pad, and each key works. A failure: note the identity, then go back to 2026.48. | |

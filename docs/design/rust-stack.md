@@ -59,8 +59,15 @@ both, in its own form, so the copy is gone:
   inside the same lock panics.
 - embassy-rp's IN write waits while the endpoint is halted, and arms
   the packet inside a critical section. The input loop does not write
-  to a halted endpoint (`usb::in_halted`): the 1 ms pass never waits
-  for a `CLEAR_FEATURE`.
+  to a halted endpoint (`pad-rp/src/report_in.rs`): the 1 ms pass
+  never waits for a `CLEAR_FEATURE`.
+- A halt change on an IN endpoint writes the whole buffer control: a
+  `SET_FEATURE` or a `CLEAR_FEATURE(ENDPOINT_HALT)` drops an armed
+  report, also when the endpoint was not halted. 0.10 with our patch
+  kept it at a clear. The capture wrapper tells the input loop of each
+  halt change and each enable change on `0x81`. The loop then sends
+  its state again and does not count the dropped report as taken
+  (`report_in.rs`; host test `report_in.rs`).
 - The USB interrupt continues a transfer of more than one packet
   (`InXfer::service`, `OutXfer::service`). These run from RAM
   (§10.3.5).
@@ -98,14 +105,41 @@ before) can express everything the identities need:
 - string descriptors by index through the same handler (the 0xEE
   Microsoft OS 1.0 string),
 - MS OS 2.0 descriptors and WebUSB (for the config identity),
-- a device qualifier, and remote wake-up.
+- remote wake-up.
+
+The pad has no device qualifier since 0.7. A full-speed device stalls
+`GET_DESCRIPTOR(DEVICE_QUALIFIER)` (USB 2.0 §9.6.2), and embassy-usb
+has no way to answer it but its `high-speed` feature for a high-speed
+device. 0.6 answered with 10 bytes for every identity.
 
 Descriptors are built at run time, so the identity for this boot is a
 plain `match`.
 
 **What a host sees of 0.7** (2026-12-11, from the embassy-usb source).
-The descriptors do not change. These answers do:
+The device, configuration, string and BOS descriptors do not change.
+These answers do:
 
+- `GET_DESCRIPTOR(DEVICE_QUALIFIER)` stalls in every identity. 0.6 sent
+  `0A 06`, the device's `bcdUSB`, class, subclass, protocol and
+  `bMaxPacketSize0`, then `01 00`. A host asks for it from a device
+  with `bcdUSB` 0x0200 (Windows at each enumeration). The stall is the
+  answer that USB 2.0 asks for, and vpad gives it too
+  (`tools/vpad/src/ep0.rs`).
+- `SET_FEATURE` and `CLEAR_FEATURE(ENDPOINT_HALT)` stall on EP0, on an
+  endpoint that is not in the interface's active alternate setting,
+  before `SET_CONFIGURATION`, with `wLength` other than 0, or with a
+  reserved bit set in `wIndex`. 0.6 accepted each one.
+- `GET_STATUS` of an endpoint stalls in the same cases, and also with
+  `wValue` other than 0 or `wLength` other than 2. On EP0 it stalls
+  before `SET_ADDRESS`, and answers `00 00` after it.
+- `GET_STATUS`, `GET_INTERFACE` and `SET_INTERFACE` to an interface
+  stall before `SET_CONFIGURATION`. 0.6 answered them after
+  `SET_ADDRESS`. (A `wIndex` above 255 stalled in 0.6 too.)
+- `SET_INTERFACE` clears the halt of each endpoint of the interface
+  and aborts a transfer that waits on it. As in 0.6, it also enables
+  the endpoints again, and that drops an armed IN report (§10.1).
+- `SET_ADDRESS` with address 0 is accepted in the Default and the
+  Address states (USB 2.0 §9.4.6). 0.6 stalled it.
 - `SET_FEATURE` and `CLEAR_FEATURE` of `DEVICE_REMOTE_WAKEUP` stall
   when the configuration does not set its remote-wakeup bit (USB 2.0
   §9.4.1): every identity but XInput, XInput++ and the Switch Pro.
@@ -2125,9 +2159,9 @@ ran with it in the flash. In RAM it takes 2.4 KB from core 0's stack.
 
 | Build (release, RP2040) | `.ram_text` before / after | Core 0's stack free before / after |
 |---|---|---|
-| default (host port) | 40,308 / 43,960 | 12,032 / 6,924 |
-| `-no-port` | 28,132 / 31,600 | 32,524 / 28,020 |
-| host port with `inject` | 41,748 / 45,556 | 9,752 / 4,332 |
+| default (host port) | 40,308 / 44,048 | 12,032 / 6,860 |
+| `-no-port` | 28,132 / 31,624 | 32,524 / 28,020 |
+| host port with `inject` | 41,748 / 45,644 | 9,752 / 4,268 |
 
 "Before" is `main` at `292a766` (embassy-rp 0.10.0, patched). Core 1's
 deepest chain does not change (host port: 26,855 bytes, 5,913 free).

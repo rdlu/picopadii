@@ -30,8 +30,17 @@ decision. Each line links to the section that has the details.
   embassy-futures. embassy-usb 0.7 and its driver 0.3 are on crates.io,
   but no embassy-rp release has a driver for 0.3 yet. Go back to
   crates.io at the first embassy-rp release that has it. No USB
-  identity changes its descriptors; the answers that change are in
-  §10.2. ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+  identity changes its device, configuration, string or BOS
+  descriptors; the answers that change are in §10.2.
+  ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+- **The pad stalls the device qualifier** (builder, after the review).
+  embassy-usb 0.7 answers `GET_DESCRIPTOR(DEVICE_QUALIFIER)` only for a
+  high-speed device; 0.6 sent 10 bytes for every identity. We take the
+  stall with no patch: USB 2.0 §9.6.2 asks for it from a full-speed
+  device, and vpad gives it too. The halt, status and interface
+  requests that now stall are in §10.2. Round 18 looks for each. If a
+  console fails after the merge, look at these first.
+  ([rust stack §10.2](design/rust-stack.md#102-usb-device))
 - **The patched copy of embassy-rp is gone.** Git main has both of its
   changes: the end of a waiting EP0 stage at a new SETUP (2026-11-02;
   main also ends it at a bus reset or a suspend) and the remote wakeup
@@ -56,8 +65,19 @@ decision. Each line links to the section that has the details.
   did not check. ([glossary](design/glossary.md))
 - **The input loop sends nothing on a halted IN endpoint** (builder).
   embassy-rp's write now waits while the endpoint is halted. The 1 ms
-  pass must not wait, so it checks the halt first (`usb::in_halted`).
+  pass must not wait, so it checks the halt first (`report_in.rs`).
   It sends again after the host clears the halt, as after a disable.
+  ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+- **A halt change or a new enable is not a take** (builder, after the
+  review). embassy-rp git main drops an armed IN report at each
+  `SET_FEATURE` or `CLEAR_FEATURE(ENDPOINT_HALT)`, also on an endpoint
+  that is not halted. A `SET_CONFIGURATION` or a `SET_INTERFACE` drops
+  it too, as before. The input loop saw only the free buffer, so it
+  counted the dropped report as taken: a release or the Home of a wake
+  could stay lost until the next input change. Now the capture wrapper
+  marks each halt change and each enable change on `0x81`, and the
+  loop sends its state again (`pad-rp/src/report_in.rs`). The host can
+  get the same state twice; that is harmless.
   ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
 - **The capture log keeps one entry for each packet** (builder). Driver
   0.3 moves a whole transfer in one call. The capture wrapper cuts it
