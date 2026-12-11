@@ -954,7 +954,11 @@ possibly not clear. Not reproduced: no fault recorded. A host test
 End state: build `a679c90ceffb`, XInput++, P1, nothing unsaved,
 variants 1 to 3, the config equal to the backup.
 
-## Round 18: az 1.3 and fixed 1.31, a patched embedded-graphics (not run yet)
+## Round 18: az 1.3 and fixed 1.31, a patched embedded-graphics (passed in play, 2026-12-11)
+
+Result (owner, 2026-12-11): build `de75893` (the same code, with Rust
+1.100 everywhere). The owner played with the pad: "it seems fine". The
+steps below were not run one at a time.
 
 The branch `deps-graphics` ([decisions](decisions.md), 2026-12-11).
 embedded-graphics 0.8.2 and embedded-graphics-core 0.4.1 are copies in
@@ -979,7 +983,12 @@ the round. The round writes no settings: leave the menu with no save.
 | G6 | Plug a USB pad into the host port. Then `mise run pad:host`. | The attach and the device's IDs show, as before. |
 | G7 | Plug the pad into the PC with no key held, and use it in a game or a tester for a minute. | Every key works. The pad does not stall or reset. |
 
-## Round 19: embassy from git main (not run yet)
+## Round 19: embassy from git main (passed in play, 2026-12-11)
+
+Result (owner, 2026-12-11): build `de75893`. The owner played with the
+pad: "it seems fine". The steps below were not run one at a time: the
+consoles (E8, E9, E17), the halt tests (E13), the inject latency (E11)
+and the soak (E15) are still open. Release 2026.50 has this build.
 
 Build: the default UF2 (host port) of `main` after the merge of the
 branch `embassy-main`, with round 18's change too (one flash covers both). Every embassy crate comes from one commit of

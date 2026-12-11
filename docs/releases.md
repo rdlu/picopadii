@@ -8,6 +8,49 @@ Each release of picopadii: one version for the firmware and every crate
 control channel's version, and what changed. A release is a local tag
 `vYYYY.W`. The steps are in `.claude/skills/release/SKILL.md`.
 
+## 2026.50
+
+Commit: the `Release: 2026.50` commit, tag `v2026.50`. Channel `2.2`
+(minor 2, no change). Config schema 1, storage layout 1, backup format
+4 (no change).
+
+### What it has
+
+- **The latest version of each dependency** (owner, 2026-12-11).
+  - The lock files take every semver-compatible update.
+  - `az` 1.3.0 and `fixed` 1.31.0: a patched copy of embedded-graphics
+    0.8.2 and embedded-graphics-core 0.4.1 in `vendor/` accepts az 1.3
+    ([§10.1](design/rust-stack.md#101-runtime-and-hal)).
+  - **embassy from git main** at one commit (`8b3dfe71`): embassy-usb
+    0.7, embassy-usb-driver 0.3, embassy-sync 0.9. The patched copy of
+    embassy-rp is gone: git main has both of its fixes. The host port
+    uses `embassy_usb::host`
+    ([§10.1](design/rust-stack.md#101-runtime-and-hal),
+    [§10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06)).
+  - **Rust 1.100 everywhere**
+    ([§10.8](design/rust-stack.md#108-tooling-and-tests)).
+- **Fix:** a `CLEAR_FEATURE` or `SET_FEATURE` of the halt of EP 0x81, or
+  a new enable, drops the armed report. The input loop sends it again,
+  and no more counts it as taken (`pad-rp/src/report_in.rs`).
+- **EP0 answers that change** with embassy-usb 0.7 (no descriptor
+  changes; [§10.2](design/rust-stack.md#102-usb-device)): the device
+  qualifier stalls; a remote wakeup `SET_FEATURE`/`CLEAR_FEATURE`
+  stalls in the identities that do not declare it; the Switch 2 Pro's
+  `GET_STATUS` is `01 00`.
+- Sizes: the default UF2 is about 22 KB larger. Core 0's free stack is
+  6.9 KB in the default build (12.0 KB before).
+- Rounds 18 and 19: the owner played with the pad, and it seems fine.
+  The console steps, the halt tests, the inject latency and the soak of
+  round 19 are still open.
+
+### What gamepadii can see
+
+- **Rust 1.100:** the shared crates declare `rust-version = "1.100"`.
+  gamepadii must use Rust 1.100 to take this tag.
+- No wire change: no field, code, capability or fixture changed. The
+  public API of the shared crates did not change.
+- No guide page changed.
+
 ## 2026.48
 
 Commit: the `Release: 2026.48` commit, tag `v2026.48`. Channel `2.2`
