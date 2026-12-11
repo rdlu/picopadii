@@ -38,7 +38,7 @@ decision. Each line links to the section that has the details.
   high-speed device; 0.6 sent 10 bytes for every identity. We take the
   stall with no patch: USB 2.0 §9.6.2 asks for it from a full-speed
   device, and vpad gives it too. The halt, status and interface
-  requests that now stall are in §10.2. Round 18 looks for each. If a
+  requests that now stall are in §10.2. Round 19 looks for each. If a
   console fails after the merge, look at these first.
   ([rust stack §10.2](design/rust-stack.md#102-usb-device))
 - **The patched copy of embassy-rp is gone.** Git main has both of its
