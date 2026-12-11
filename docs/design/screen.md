@@ -390,7 +390,7 @@ action can show the banner over the zen screen; zen's 10 % is on
 purpose). The mark is the tallest `WARN_BAR` drawing that fits the
 value font's capitals (`draw_banner_marked`).
 
-![A banner, the dim warning in the brightness banner (2026-10-29), the unsaved-changes prompt, the user layer](screen-images/overview-system-pages.png)
+![A banner, the dim warning in the brightness banner (2026-10-29), the unsaved-changes prompt, the variant layer and the Variant page (2026-11-11)](screen-images/overview-system-pages.png)
 
 **The menu** (Fn held, Fn + Home, or Start in a layer; configuration
 §7.4, "As built (round 8)" and "(round 9)"). Pad-screen's `menu.rs`
@@ -420,11 +420,13 @@ part G is gone):
   10 rows apart, the frame a blank row clear of the bar's rule (`rows`
   keeps a blank row of gap between a frame and the next line only
   where that and a blank row under the bar both fit: no theme has the
-  room for both with five lines of the 8-row icons); the list (round 9: Profiles, Input mode, SOCD, D-pad,
-  Turbo (round 13), LEDs, Rumble (2026-10-29), Zen (round 15), Theme,
-  Default mode, Save, Maintenance (2026-11-05; About before it from
-  2026-11-03 to 2026-11-10); fourteen entries with
-  the quick settings and user layer first on a model with no Fn key)
+  room for both with five lines of the 8-row icons); the list (round 9: Profiles, Variants (2026-11-11), Input mode,
+  SOCD, D-pad, Turbo (round 13), LEDs, Rumble (2026-10-29), Controller
+  (only in a build with the host port, 2026-11-08), Zen (round 15),
+  Theme, Default mode, Save, Maintenance (2026-11-05; About before it
+  from 2026-11-03 to 2026-11-10); 13 entries, 14 with the host port; on
+  a model with no Fn key the quick settings come first, one entry more;
+  `pad-rp/src/menu.rs`)
   scrolls, with a dotted track and a 2 px thumb at the right edge. The
   icons: the list, the gamepad (both modes), the SOCD arrows, the
   D-pad cross, the bolt (Cozette U+F0E7), the sun, the rumble sign

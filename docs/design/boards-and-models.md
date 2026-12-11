@@ -29,8 +29,9 @@ layers that do not overlap:
 | **Model** | the case: which keys exist and where | a model file, chosen by `model_id` in the config | first setup; can change live |
 | **Profile** | the user: key → action | gamepadii, hotkeys | any time |
 
-**Board file** (for example `boards/haute42-cosmox/board.toml`; the
-format is below, under *The files today*):
+**Board file** (for example
+`crates/padii-boards/boards/haute42-cosmox/board.toml`; the format is
+below, under *The files today*):
 
 - chip, flash size, the config region
 - each GPIO: `input`, `adc`, `reserved`, or `peripheral(i2c0.sda)`
@@ -40,7 +41,8 @@ format is below, under *The files today*):
 - the splash bitmap (a file)
 - the list of models that this UF2 carries, and the default model
 
-**Model file** (for example `boards/haute42-cosmox/models/s16.toml`):
+**Model file** (for example
+`crates/padii-boards/boards/haute42-cosmox/models/s16.toml`):
 
 - `id` (`haute42-s16`), a display name, and `source`: `measured` (from a
   real pad with the learn wizard) or `unverified` (from photos, product
