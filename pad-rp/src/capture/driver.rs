@@ -26,6 +26,11 @@
 //!
 //! When no capture is armed each call costs one atomic load
 //! (`super::recording`).
+//!
+//! The wrapper also tells the input loop of each halt change and each
+//! enable change on an endpoint (`crate::report_in::changed`): the driver
+//! then drops an armed IN report with no read, and only the driver's
+//! callers know of it (design §10.2, decision 2026-12-11).
 
 use embassy_usb::driver::{
     self, EndpointAddress, EndpointAllocError, EndpointConfig, EndpointDisabledError, EndpointError, EndpointInfo,
@@ -161,6 +166,7 @@ impl<B: driver::Bus> driver::Bus for Bus<B> {
 
     async fn endpoint_set_enabled(&mut self, ep_addr: EndpointAddress, enabled: bool) {
         self.0.endpoint_set_enabled(ep_addr, enabled).await;
+        crate::report_in::changed(ep_addr.into());
     }
 
     fn endpoint_is_enabled(&mut self, ep_addr: EndpointAddress) -> bool {
@@ -169,6 +175,7 @@ impl<B: driver::Bus> driver::Bus for Bus<B> {
 
     async fn endpoint_set_stalled(&mut self, ep_addr: EndpointAddress, stalled: bool) {
         self.0.endpoint_set_stalled(ep_addr, stalled).await;
+        crate::report_in::changed(ep_addr.into());
     }
 
     fn endpoint_is_stalled(&mut self, ep_addr: EndpointAddress) -> bool {
@@ -199,6 +206,7 @@ impl<E: driver::Endpoint> driver::Endpoint for EpIn<E> {
 
     async fn set_stalled(&mut self, stalled: bool) {
         self.0.set_stalled(stalled).await;
+        crate::report_in::changed(address(self.0.info()));
     }
 
     fn is_stalled(&self) -> bool {

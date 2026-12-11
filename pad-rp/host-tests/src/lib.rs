@@ -58,6 +58,8 @@ pub mod proxy_queue;
 pub mod relay;
 #[path = "../../src/relay_delay.rs"]
 pub mod relay_delay;
+#[path = "../../src/report_in.rs"]
+pub mod report_in;
 #[path = "../../src/stack_mark.rs"]
 pub mod stack_mark;
 #[path = "../../src/stall.rs"]

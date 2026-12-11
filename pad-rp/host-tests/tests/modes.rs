@@ -99,7 +99,7 @@ fn every_configuration_fits_its_buffer() {
     }
 }
 
-/// The input loop and the glue's `in_enabled` and `in_free` watch IN 1:
+/// The input loop and the glue's `in_enabled` and `report_in` watch IN 1:
 /// every mode sends its reports there, on interface 0.
 #[test]
 fn the_reports_go_out_on_in_1() {

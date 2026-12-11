@@ -197,20 +197,20 @@ pub fn in_enabled() -> bool {
     embassy_rp::pac::USB_DPRAM.ep_in_control(REPORT_IN - 1).read().enable()
 }
 
-/// The report armed last on the IN endpoint has gone to the host, or none
-/// is armed. Then a `write` arms at once and does not wait. The driver
-/// has no call for this; the bit is the one its `write` waits on.
-pub fn in_free() -> bool {
-    !embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().available(0)
-}
-
-/// The host halted the report IN endpoint (`SET_FEATURE(ENDPOINT_HALT)`).
-/// The driver's `write_transfer` waits while the endpoint is halted
-/// (embassy-rp git main, 2026-12), so the input loop does not write then:
-/// nothing blocks the 1 ms pass. The bit is the one that the write waits
-/// on.
-pub fn in_halted() -> bool {
-    embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().stall()
+/// The report IN endpoint at the start of an input pass (`report_in.rs`).
+/// One read of the buffer control, so the halt and the free buffer are
+/// from the same moment. The driver has no call for these; the bits are
+/// the ones that its `write_transfer` waits on. It waits while the
+/// endpoint is halted (embassy-rp git main, 2026-12), so the input loop
+/// does not write then: nothing blocks the 1 ms pass.
+pub fn report_in() -> crate::report_in::Seen {
+    let ctrl = embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read();
+    crate::report_in::Seen {
+        enabled: in_enabled(),
+        halted: ctrl.stall(),
+        free: !ctrl.available(0),
+        changed: crate::report_in::take_changed(),
+    }
 }
 
 /// What [`revoke_in`] found.

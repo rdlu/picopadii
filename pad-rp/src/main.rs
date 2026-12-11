@@ -70,6 +70,7 @@ mod proxy;
 mod ram_text;
 mod relay;
 mod relay_delay;
+mod report_in;
 mod restart;
 mod screen;
 mod snapshot;
@@ -713,26 +714,39 @@ async fn input_task(
         }
         wake::count_ask(ask);
 
-        if !usb::in_enabled() || usb::in_halted() {
-            // Not configured, a bus reset, or the host halted the endpoint
-            // (a write would wait for the end of the halt): send the state
-            // again later.
-            sent = None;
-            in_flight = false;
-            sticky_home.dropped();
-            timing.pass_end();
-            continue;
-        }
-        if in_flight && usb::in_free() {
-            in_flight = false;
-            sticky_home.taken();
-            taken_at = now;
-            timing.taken(now);
-            // The relay's copy reached the host (`relay_delay.rs`).
-            if mode == Mode::SwitchPro {
-                switch_pro::taken();
+        // What became of the report in flight (`report_in.rs`): a halt
+        // change or a new enable drops it with no read, so a free buffer
+        // alone is not a take.
+        match report_in::judge(in_flight, usb::report_in()) {
+            report_in::Verdict::Closed => {
+                // Not configured, a bus reset, or the host halted the
+                // endpoint (a write would wait for the end of the halt):
+                // send the state again later.
+                sent = None;
+                in_flight = false;
+                sticky_home.dropped();
+                timing.pass_end();
+                continue;
             }
-            reports += 1;
+            report_in::Verdict::Dropped => {
+                // A CLEAR_FEATURE(ENDPOINT_HALT), a SET_INTERFACE or a
+                // SET_CONFIGURATION: send the state again now.
+                sent = None;
+                in_flight = false;
+                sticky_home.dropped();
+            }
+            report_in::Verdict::Taken => {
+                in_flight = false;
+                sticky_home.taken();
+                taken_at = now;
+                timing.taken(now);
+                // The relay's copy reached the host (`relay_delay.rs`).
+                if mode == Mode::SwitchPro {
+                    switch_pro::taken();
+                }
+                reports += 1;
+            }
+            report_in::Verdict::Waiting | report_in::Verdict::Idle => {}
         }
         // Latest wins (2026-11-12, the relay; design §10.3.3): a newer copy
         // of the controller's report takes the place of the full report
