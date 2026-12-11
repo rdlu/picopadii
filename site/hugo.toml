@@ -3,7 +3,7 @@
 # with mounts (below), so the files keep the paths that the code, the
 # tools and CLAUDE.md name. The look is the one of the owner's other
 # doc sites (sofleii, NMS-Items): assets/css/custom.css.
-baseURL = "/"
+baseURL = "https://picopadii.dlu.one/"
 title = "picopadii"
 locale = "en"
 # Hextra v0.13.0, vendored (trimmed, the copy that sofleii uses) into

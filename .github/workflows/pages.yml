@@ -1,0 +1,59 @@
+name: Pages
+
+# The documentation site (site/, content from docs/), served at
+# https://picopadii.dlu.one/ (site/static/CNAME).
+on:
+  push:
+    branches: [main]
+    # The inputs of the site: the mounts in site/hugo.toml.
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - 'crates/padii-proto/PROTOCOL.md'
+      - 'crates/padii-config/FIELDS.md'
+      - 'pad-rp/Cargo.toml'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time. A queued run waits; it does not stop a
+# deployment that runs.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      # The full history: enableGitInfo reads the date of each page.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The Hugo version of ci.yml. The site builds offline: the theme is
+      # vendored.
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: "0.168.0"
+          extended: true
+      - run: hugo --source site --gc --minify
+      # The same link check as `mise run docs:check`.
+      - run: python3 -I tools/docs-check.py site/public
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

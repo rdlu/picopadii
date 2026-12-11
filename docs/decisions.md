@@ -22,6 +22,12 @@ decision. Each line links to the section that has the details.
 
 ## 2026-12-11
 
+- **The repository is public, and the docs site is on GitHub Pages**
+  (owner, 2026-12-11). The site is at <https://picopadii.dlu.one/>
+  (`site/static/CNAME`, `baseURL` in `site/hugo.toml`). The `Pages`
+  workflow (`.github/workflows/pages.yml`) builds the site, checks its
+  links, and deploys it at each push to `main` that changes an input
+  of the site.
 - **The firmware takes embassy from git main** (owner, 2026-12-11: the
   latest version of every dependency). Every embassy crate of `pad-rp`
   comes from one commit of embassy's git main (`8b3dfe71`, through
