@@ -5,21 +5,15 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
-**Status: M0 done (embassy: go), M1 nearly done.** The S16 runs this
-firmware: XInput, HID gamepad, keyboard and Switch (HORI) modes, SOCD,
-the main screen on the OLED. See the [M0 spike](docs/spike-m0.md) and
-the [M1 rounds](docs/m1-rounds.md), the [M2 plan](docs/m2-plan.md) and the [M2 rounds](docs/m2-rounds.md). Commands are mise tasks: `mise tasks`.
-A pad that runs this firmware can be flashed from the PC with no key
-press: `mise run pad:flash` puts it into BOOTSEL through the control
-channel first ([tools/padctl](tools/padctl/README.md)).
-The documentation is in
-[docs/](docs/): the [design](docs/design/), the
-[decisions](docs/decisions.md), the [roadmap](docs/roadmap.md) and the
-[fork assessment](docs/fork-assessment.md). The words that are new are in
-the [glossary](docs/design/glossary.md).
-
-To read it as a site: `hugo server --source site`, then open
-<http://localhost:1313/>.
+- **Download:** the UF2 file for the S16 is in the
+  [GitHub releases](https://github.com/rdlu/picopadii/releases). The
+  notes of each release are in [docs/releases.md](docs/releases.md).
+- **Documentation:** <https://picopadii.dlu.one/>. The
+  [guide](docs/guide/) tells how to install and use the firmware.
+- **Developers:** the [design](docs/design/), the
+  [decisions](docs/decisions.md), the [roadmap](docs/roadmap.md) and the
+  [glossary](docs/design/glossary.md). Commands are mise tasks: `mise
+  tasks`. `mise run docs` serves the site on your computer.
 
 ## Rules for implementers
 

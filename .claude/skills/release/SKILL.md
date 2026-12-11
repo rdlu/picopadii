@@ -5,8 +5,10 @@ description: Cut a picopadii release - one year.week version for the firmware an
 
 # A release
 
-The owner OKs each release. A release is local: a tag on `main`, no
-push (no pushes without the owner's OK).
+The owner OKs each release. A release is a tag on `main` and a GitHub
+release with the S16's UF2 file (decisions 2026-12-11). The push and
+the GitHub release are public: they need the owner's OK for this
+release.
 
 1. **The build.** The release is a commit on `main` whose firmware passed
    its rounds (a soak for a large change). Name it.
@@ -39,9 +41,21 @@ push (no pushes without the owner's OK).
    dummy_hcd is loaded; otherwise say it did not run.
 7. **Commit and tag.** `Release: 2026.46`, then `git tag -a v2026.46 -m
    "picopadii 2026.46"` on that commit.
-8. **Flash** the release's default UF2 (the owner's OK covers it), and
+8. **Publish** (the owner's OK for this release). Stop at the first
+   failure.
+   - `git push origin main`, then `git push origin vYYYY.W`.
+   - Copy `pad-rp/target/uf2/pad-rp-rp2040-m1.uf2` (the default UF2 of
+     step 6) to `picopadii-YYYY.W-s16-rp2040.uf2`.
+   - Put the release's section of `docs/releases.md` in a notes file.
+   - `gh release create vYYYY.W picopadii-YYYY.W-s16-rp2040.uf2
+     --title "picopadii YYYY.W" --notes-file <notes> --verify-tag`.
+   - Attach only the default UF2. Never attach the XSM3 UF2 or a test
+     build (`-measure`, `-inject`, `-panic-test` and the others).
+   - Check that https://github.com/rdlu/picopadii/releases/latest
+     shows the new version and its file.
+9. **Flash** the release's default UF2 (the owner's OK covers it), and
    check that the Info page shows the version.
-9. **Tell gamepadii:** the tag and its commit (pin the tag), the channel
+10. **Tell gamepadii:** the tag and its commit (pin the tag), the channel
    version, and the notes' list of visible changes. gamepadii vendors
    `docs/guide/` at its pin (`mise run guide:sync`, since 2026-11-13):
    list the guide pages that changed since the last tag

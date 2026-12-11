@@ -21,7 +21,7 @@ below).
 | The pad | Today the firmware is for the Haute42 COSMOX S16 only. Do not install it on another pad. |
 | A USB cable that carries data | A cable for a charge only does not work. |
 | A computer | Windows, macOS or Linux. It needs no driver. |
-| The firmware file | A `.uf2` file for the S16. The GitHub releases are to come. Until then, build it: see [build and flash](../developers/build-and-flash.md#5-make-the-uf2-files). |
+| The firmware file | A `.uf2` file for the S16. Download `picopadii-<version>-s16-rp2040.uf2` from the latest [GitHub release](https://github.com/rdlu/picopadii/releases/latest). To build it yourself, see [build and flash](../developers/build-and-flash.md#5-make-the-uf2-files). |
 
 Each install uses **BOOTSEL**, the USB boot mode of the pad's chip. The
 chip has it in its read-only memory, so no firmware can remove it. In

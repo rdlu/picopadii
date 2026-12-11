@@ -5,8 +5,10 @@ weight: 6
 
 Each release of picopadii: one version for the firmware and every crate
 (year.week, [decisions 2026-11-13](decisions.md)), the commit, the
-control channel's version, and what changed. A release is a local tag
-`vYYYY.W`. The steps are in `.claude/skills/release/SKILL.md`.
+control channel's version, and what changed. A release is a tag
+`vYYYY.W` and a GitHub release with the S16's UF2 file
+(<https://github.com/rdlu/picopadii/releases>). The steps are in
+`.claude/skills/release/SKILL.md`.
 
 ## 2026.50
 

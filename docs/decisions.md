@@ -28,6 +28,12 @@ decision. Each line links to the section that has the details.
   workflow (`.github/workflows/pages.yml`) builds the site, checks its
   links, and deploys it at each push to `main` that changes an input
   of the site.
+- **A release is published on GitHub** (owner, 2026-12-11). The tag
+  goes to GitHub, and a GitHub release carries the notes of
+  `docs/releases.md` and one file: the S16's default UF2, named
+  `picopadii-YYYY.W-s16-rp2040.uf2`. The XSM3 UF2 and the test builds
+  are never attached. The steps are in the `release` skill. The guide's
+  install page links to the latest release.
 - **The firmware takes embassy from git main** (owner, 2026-12-11: the
   latest version of every dependency). Every embassy crate of `pad-rp`
   comes from one commit of embassy's git main (`8b3dfe71`, through

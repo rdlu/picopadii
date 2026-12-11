@@ -16,8 +16,9 @@ proposal.
 | Builders | subagents of the manager | one task each, in its own git worktree on its own branch; code and host tests; a report |
 | gamepadii | the gamepadii session | the host tool; agrees on the protocol in joint sessions |
 
-- Everything is local for now: local branches, local merges into `main`.
-  No GitHub pushes, issues or pull requests.
+- Local branches, local merges into `main`. `main` and the release
+  tags go to GitHub (public since 2026-12-11) only with the owner's OK.
+  No issues or pull requests without the owner's OK.
 - At most two or three builders at a time, and only on independent work
   (for example: a `padii-core` stage, an identity in `padii-identity`, the
   board files). The manager does small changes itself.
