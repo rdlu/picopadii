@@ -153,6 +153,21 @@ mod tests {
         assert_eq!(show(&parse("").unwrap()), "");
     }
 
+    /// The Silksong example (`game-screen/silksong-key-colours.txt`)
+    /// parses, and prints back the same.
+    #[test]
+    fn the_silksong_example() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/game-screen/silksong-key-colours.txt");
+        let text = std::fs::read_to_string(path).unwrap();
+        let k = parse(&text).unwrap();
+        // up and b3 are key IDs 3 and 8: Jump and Attack.
+        let keys = k.keys.as_ref().unwrap();
+        assert_eq!(keys.get(KeyId(3)), Some(&led(Some(0x9CE6FF), None, None, None)));
+        assert_eq!(keys.get(KeyId(8)), Some(&led(Some(0xD01828), None, None, None)));
+        assert_eq!(k.default, Some(led(Some(0x04141E), None, Some(0xFFFFFF), Some(1))));
+        assert_eq!(show(&parse(&show(&k)).unwrap()), show(&k));
+    }
+
     #[test]
     fn refused() {
         assert!(parse("b1:#FF2020/4").unwrap_err().contains("-3 to 3"));

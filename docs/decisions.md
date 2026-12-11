@@ -22,6 +22,15 @@ decision. Each line links to the section that has the details.
 
 ## 2026-12-11
 
+- **The Silksong example has the sea of the Sea of Sorrow expansion**
+  (owner, 2026-12-11). The expansion came out on 2026-12-11. Its art in
+  `tools/padctl/game-screen/` is still original, from lines and curves:
+  the needle is a harpoon over the waves, in the icons, the zen logo
+  and the splash. The splash shows the title in our own 5 x 7 font. The
+  labels do not change: no source shows a new input in the expansion.
+  `silksong-key-colours.txt` gives each action its own LED colour, on
+  the keys of the owner's Silksong key map.
+  ([§6.8.8](design/screen.md#688-the-game-screen-2026-11-06))
 - **The repository is public, and the docs site is on GitHub Pages**
   (owner, 2026-12-11). The site is at <https://picopadii.dlu.one/>
   (`site/static/CNAME`, `baseURL` in `site/hugo.toml`). The `Pages`
