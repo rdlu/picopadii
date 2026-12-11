@@ -140,8 +140,8 @@ impl Layout {
     /// The pressed keys of a GPIO mask (a pin sample, 1 = pressed).
     pub fn keys_from_pins(&self, pins: u64) -> KeySet {
         let mut set = KeySet::EMPTY;
-        for i in 0..self.count {
-            if pins >> self.gpio[i] & 1 == 1 {
+        for (i, &gpio) in self.gpio[..self.count].iter().enumerate() {
+            if pins >> gpio & 1 == 1 {
                 set = set.with(i);
             }
         }

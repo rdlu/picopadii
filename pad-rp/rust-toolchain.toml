@@ -1,9 +1,0 @@
-# The firmware's toolchain (2026-12-11; design §10.8): embassy git main
-# needs Rust 1.100 (`core::mem::DropGuard`, the `!` type). The root's
-# rust-toolchain.toml (1.99) is for the host crates, which gamepadii shares
-# at its version. rustup takes the nearest file, so each cargo command in
-# pad-rp/ uses this one.
-[toolchain]
-channel = "1.100"
-targets = ["thumbv6m-none-eabi", "thumbv8m.main-none-eabihf"]
-components = ["rustfmt", "clippy"]

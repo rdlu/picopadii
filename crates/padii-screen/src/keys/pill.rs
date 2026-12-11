@@ -166,8 +166,8 @@ impl Pill {
             let dx = x as i32 - half;
             (0..=2 * half).filter(|&y| inside(dx, y - half, limit)).fold(0u32, |m, y| m | 1 << y)
         };
-        for x in 0..side {
-            pill.fill[x] = Span::of(column(x, LIMIT[r]));
+        for (x, span) in pill.fill[..side].iter_mut().enumerate() {
+            *span = Span::of(column(x, LIMIT[r]));
         }
         // The narrower pill, less every pixel next to the outline (the
         // 3 × 3 erosion of the interior): so the ring keeps its gap at
@@ -176,11 +176,11 @@ impl Pill {
             let m = Self::mask(&pill.fill, side, x);
             m & m << 1 & m >> 1 & Self::mask(&pill.fill, side, x - 1) & Self::mask(&pill.fill, side, x + 1)
         };
-        for x in 0..side {
+        for (x, span) in pill.inner[..side].iter_mut().enumerate() {
             let xi = x as i32;
             let near = interior(xi - 1) & interior(xi) & interior(xi + 1);
             let clear = near & near << 1 & near >> 1;
-            pill.inner[x] = Span::of(column(x, LIMIT[r - 2]) & clear);
+            *span = Span::of(column(x, LIMIT[r - 2]) & clear);
         }
         let reach_x = (0..side).filter(|&x| pill.fill[x].len > 0).map(|x| (x as i32 - half).abs()).max();
         let reach_y = pill.fill[..side]

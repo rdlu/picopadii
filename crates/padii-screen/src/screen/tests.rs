@@ -168,8 +168,9 @@ fn turbo_marks_show_in_every_theme() {
                 fb
             };
             let (plain, marked) = (draw(0), draw(all));
-            for i in 0..s.model.keys.len() {
-                let (c, half) = (l.centres[i], look(&s, i).half());
+            assert!(l.centres.len() >= s.model.keys.len(), "{who:?}: a key has no centre");
+            for (i, &c) in l.centres.iter().enumerate().take(s.model.keys.len()) {
+                let half = look(&s, i).half();
                 let mut differs = 0;
                 for y in c.y - half..=c.y + half {
                     for x in c.x - half..=c.x + half {

@@ -212,11 +212,11 @@ impl DrawTarget for FrameBuffer {
         // On the screen after the intersection: not negative.
         let (x0, x1) = (area.top_left.x as usize, bottom_right.x as usize);
         let (y0, y1) = (area.top_left.y as usize, bottom_right.y as usize);
-        for page in y0 / 8..=y1 / 8 {
+        for (page, row) in self.0.iter_mut().enumerate().take(y1 / 8 + 1).skip(y0 / 8) {
             let first = y0.max(page * 8) - page * 8;
             let last = y1.min(page * 8 + 7) - page * 8;
             let mask = (0xFFu8 << first) & (0xFFu8 >> (7 - last));
-            let bytes = &mut self.0[page][x0..=x1];
+            let bytes = &mut row[x0..=x1];
             if mask == 0xFF {
                 bytes.fill(if color.is_on() { 0xFF } else { 0 });
             } else if color.is_on() {
