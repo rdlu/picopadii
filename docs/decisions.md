@@ -52,6 +52,13 @@ decision. Each line links to the section that has the details.
   stays at 1.99, so gamepadii needs no change. The two projects still
   raise the root's version together.
   ([rust stack §10.8](design/rust-stack.md#108-tooling-and-tests))
+- **Rust 1.100 everywhere** (owner, 2026-12-11: "if there's a new rust
+  version, let's use it as well"). 1.100.1 is the newest stable. The
+  root `rust-toolchain.toml` and the workspace's `rust-version` are
+  1.100; `pad-rp/rust-toolchain.toml` is gone, so the whole repository
+  has one version again. This raises the MSRV of the crates that
+  gamepadii shares: gamepadii must use 1.100 before it takes a commit
+  from this date. ([rust stack §10.8](design/rust-stack.md#108-tooling-and-tests))
 - **The host port uses `embassy_usb::host`** (builder), in place of
   `embassy-usb-host` 0.1.0 (2026-11-06). It uses only the bus layer;
   the enumeration stays the pad's own (2026-11-11). The patched

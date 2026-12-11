@@ -2427,14 +2427,12 @@ for CRC-style and Switch 2 Pro needs later.
 
 ### 10.8 Tooling and tests
 
-- Rust 1.99 everywhere (decided 2026-10-25): `rust-toolchain.toml` pins
-  it, and every crate in the workspace declares `rust-version = "1.99"`.
-  gamepadii uses the same version; the two projects raise it together.
-  **Except the firmware since 2026-12-11:** embassy's git main (§10.1)
-  needs Rust 1.100 (`core::mem::DropGuard`). `pad-rp/rust-toolchain.toml`
-  pins 1.100 for `pad-rp/` only, and `pad-rp` declares
-  `rust-version = "1.100"`. The root workspace, the shared crates among
-  it, stays at 1.99 with gamepadii.
+- One Rust version everywhere (decided 2026-10-25 with 1.99; 1.100
+  since 2026-12-11): the root `rust-toolchain.toml` pins it, and every
+  crate declares `rust-version = "1.100"`. `pad-rp/` uses the root's
+  file. gamepadii uses the same version; the two projects raise it
+  together. embassy's git main (§10.1) needs 1.100 too
+  (`core::mem::DropGuard`).
 - `probe-rs` 0.32 (RP2040 and RP2350), `defmt` 1.2 with RTT, `panic-probe`.
 - UF2: `elf2uf2-rs` 2.2 as the cargo runner, `picotool` 2.3.1 for
   loading and for the binary info; `rp-binary-info` embeds the metadata

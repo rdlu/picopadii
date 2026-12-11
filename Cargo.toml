@@ -29,7 +29,7 @@ exclude = ["pad-rp", "vendor"]
 [workspace.package]
 version = "2026.48.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/rdlu/picopadii"
 

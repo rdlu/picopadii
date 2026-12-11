@@ -30,13 +30,12 @@ these places:
 sudo pacman -S --needed rustup hugo python mise
 ```
 
-`rust-toolchain.toml` at the root sets the channel (1.99), the two
+`rust-toolchain.toml` at the root sets the channel (1.100), the two
 thumb targets (`thumbv6m-none-eabi` for the RP2040,
 `thumbv8m.main-none-eabihf` for the RP2350), rustfmt and clippy. rustup
-installs them at the first `cargo` command. `pad-rp/rust-toolchain.toml`
-sets 1.100 for the firmware (2026-12-11: embassy's git main needs it;
-[design §10.8](../design/rust-stack.md#108-tooling-and-tests)). rustup
-uses the file nearest to the directory of the command.
+installs them at the first `cargo` command. The firmware in `pad-rp/`
+uses the same file
+([design §10.8](../design/rust-stack.md#108-tooling-and-tests)).
 
 ## 2. The layout
 

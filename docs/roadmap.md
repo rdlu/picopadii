@@ -87,8 +87,9 @@ These four items run in parallel:
   move through the gamepadii library (`gamepadii library pull`, then a
   write to the new firmware); global settings are set again. The
   firmware needs no protobuf decoder. See [design §7.3](design/configuration.md).
-- **Decided 2026-10-25:** Rust 1.99 everywhere: the toolchain is pinned,
-  and every crate declares `rust-version = "1.99"`, the same as gamepadii.
+- **Decided 2026-10-25:** one Rust version everywhere (1.99; 1.100 since
+  2026-12-11): the toolchain is pinned, and every crate declares
+  `rust-version`, the same as gamepadii.
   The two projects raise it together. Since 2026-12-11 the firmware
   (`pad-rp/`) alone builds with 1.100, for embassy's git main
   ([decisions](decisions.md)).

@@ -325,7 +325,7 @@ where they differ, this section wins. Field indexes are fixed when the
 
 **Where it lives.** `padii-proto` is a crate in this repository.
 gamepadii uses it as a path dependency while both are local. Its MSRV
-is gamepadii's `rust-version` (1.99). No public gamepadii text names this
+is gamepadii's `rust-version` (1.100 since 2026-12-11). No public gamepadii text names this
 repository until it is public.
 
 **Direct reads** (one IN transfer, no token, data already in RAM):
@@ -416,7 +416,7 @@ The crate is `no_std` with no allocator, and the firmware will use the
 same code. It has the constants, the framing, the messages, the error
 codes, the session state machines, the CDDL spec and the golden
 fixtures. The firmware side is below ("As built (M2 part C, firmware)"). MSRV
-1.99, the workspace's `rust-version`, the same as gamepadii's.
+1.100, the workspace's `rust-version`, the same as gamepadii's.
 
 **Constants** (`padii_proto::usb`, `padii_proto`):
 
