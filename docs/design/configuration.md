@@ -1606,8 +1606,8 @@ which wins where the two differ.
   mode restarts the pad in it, and makes it the default mode in RAM (A2
   then saves it). With a pending mode, the input mode key reads "Now"
   and restarts in the pending mode, without changing the default.
-- *The restart* (`pad-rp/src/restart.rs`, `handoff.rs`). embassy-usb 0.6
-  builds the device once, from `'static` buffers, for one identity; the
+- *The restart* (`pad-rp/src/restart.rs`, `handoff.rs`). embassy-usb
+  (0.6, and 0.7 since 2026-12-11) builds the device once, from `'static` buffers, for one identity; the
   endpoints belong to tasks that never end, and embassy-rp's
   `Bus::disable` does nothing, so the device cannot be built again in
   place. The pad restarts with the watchdog instead, and the host sees a

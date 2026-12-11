@@ -23,7 +23,8 @@ trait has the `tick` and `control` hooks the relays need. No code for it
 is written while PlayStation and Xbox are parked (§5).
 
 **Since M6 (2026-11-06).** The host port is built in a test build
-(the `host-port` feature): `rp-pio-usb-host` and `embassy-usb-host`, one
+(the `host-port` feature): `rp-pio-usb-host` and `embassy-usb-host`
+(`embassy_usb::host` of embassy-usb 0.7 since 2026-12-11), one
 task on core 1, the system clock at 120 MHz. The choice, the costs and
 the reasons are in [§10.3.1](rust-stack.md#1031-the-choice-m6-2026-11-06).
 It enumerates a device and reports it (`padctl host`); the relays come

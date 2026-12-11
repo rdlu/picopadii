@@ -99,7 +99,8 @@ power-on clears that state.** A plug-in is a power-on, because the pad
 takes its power from the bus.
 
 A console sleep can suspend the bus, resume it, or reset it. What
-embassy-usb 0.6 calls for each bus event (`Handler`, `lib.rs`):
+embassy-usb 0.7 calls for each bus event (`Handler`, `device/mod.rs`;
+the same calls as 0.6):
 
 | Bus event | embassy-usb calls | The Switch state |
 |---|---|---|
@@ -108,6 +109,9 @@ embassy-usb 0.6 calls for each bus event (`Handler`, `lib.rs`):
 | Bus reset | `reset()`, then `set_alternate_setting(i, 0)` | stays; the Switch Pro's waiting reply goes |
 | SET_CONFIGURATION 1 (also a second time) | `configured(true)` | stays |
 | SET_CONFIGURATION 0 | `configured(false)` | stays; the Switch Pro's waiting reply goes |
+
+Since embassy-usb 0.7 (2026-12-11) a `SET_CONFIGURATION` also clears
+the halts and starts each data toggle at DATA0 (design §10.2).
 
 A bus reset disables the endpoints (embassy-rp). The input loop then
 sends nothing until the host configures the pad again. When the host

@@ -978,3 +978,50 @@ the round. The round writes no settings: leave the menu with no save.
 | G5 | Look at the LEDs, and press some keys. | The LED effect and colours are as before; the press reactions show. |
 | G6 | Plug a USB pad into the host port. Then `mise run pad:host`. | The attach and the device's IDs show, as before. |
 | G7 | Plug the pad into the PC with no key held, and use it in a game or a tester for a minute. | Every key works. The pad does not stall or reset. |
+
+## Round 19: embassy from git main (not run yet)
+
+Build: the default UF2 (host port) of `main` after the merge of the
+branch `embassy-main`, with round 18's change too (one flash covers both). Every embassy crate comes from one commit of
+embassy's git main: embassy-usb 0.7, embassy-usb-driver 0.3 and
+embassy-sync 0.9. Its embassy-rp has the two fixes of the old patched
+copy ([§10.1](design/rust-stack.md#101-runtime-and-hal),
+[decisions](decisions.md), 2026-12-11). No descriptor changes. Some
+answers on EP0 change ([§10.2](design/rust-stack.md#102-usb-device)).
+A `SET_FEATURE` of remote wakeup stalls in the identities that do not
+declare it. The Switch 2 Pro's `GET_STATUS` is `01 00` (self-powered).
+The host port uses `embassy_usb::host` and the PIO driver on driver
+0.3.
+
+Sizes (release, against `main` at `292a766`): the RP2040 default build
+(host port) flash 642,792 bytes (+21,824), RAM 184,294 bytes (+524);
+`-no-port` flash 577,428 (+20,476), RAM 178,710 (+88); the RP2350
+flash 577,600 (+21,424), RAM 181,158 (+352). embassy-usb 0.7 is most
+of the flash (+12.5 KB), then embassy-rp's USB driver (+5.3 KB).
+The new code in RAM makes core 0's stack smaller. The default build
+has 6,924 bytes free (12,032 before); the host-port `inject` build has
+4,332 (9,752 before;
+[§10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12)).
+Both checks pass.
+
+The round needs the owner's OK. It writes no settings. Before E1, make
+sure that the gamepadii session is not in a live test on the pad. Make
+sure that the Windows VM does not hold the pad (`win:usb-off`).
+
+| Step | What to do | What to expect | Result |
+|---|---|---|---|
+| E1 | `mise run pad:get` and `mise run pad:info`; keep the output. Flash the default UF2 (`mise run pad:flash`). Then `pad:get` and `pad:info` again. | The pad answers with the new build ID. The settings are the same as before the flash. | |
+| E2 | Linux PC, XInput mode (B2 at plug-in). `tools/hwtest/hwtest.py --label embassy-xinput --fixture crates/padii-identity/tests/fixtures/xinput-s16-gp2040.bin`. | Four interfaces; the descriptors are equal to the fixture. Each key gives its xpad event. The reports follow the 1 ms poll; usbmon drops nothing. | |
+| E3 | In XInput mode: `mise run pad:hello` and `mise run pad:status` (the channel on EP0). | Both answer, as before. | |
+| E4 | Round 4's test: 300 cut `Hello` transfers, each followed by a `Status`. | Every `Status` gets its answer. EP0 never stops (the fix is now embassy's). | |
+| E5 | The Windows VM, XInput mode. Device Manager, then the game controller test (`joy.cpl`). | No Code 10. Each key works. | |
+| E6 | Linux PC, HID mode (B3 at plug-in). Run `dmesg -w`. Suspend the PC (`systemctl suspend`); wake it with its power button. | No USB error in `dmesg` at the plug-in or at the resume. The pad works after the resume, with no re-plug. | |
+| E7 | XInput mode: the wake steps W5 to W7 of the [M4 rounds](m4-rounds.md#the-wake-steps-remote-wakeup-2026-11-03). | As there: Guide wakes the PC, A does not; with `disabled`, Guide does not. | |
+| E8 | Switch 1 in the dock, Switch Pro mode (B1 at plug-in). Play 2 minutes with rumble. Put the console to sleep; wake it with its power button. | The handshake, the player light and the rumble work. After the wake the pad works, with no "Synchronized" message. | |
+| E9 | Switch 2 in the dock, Switch 2 Pro mode (the menu, then S2, no save). | The console takes the pad (the pairing exchange), and each key works. | |
+| E10 | The Pro 3 receiver on the host port, the Pro 3 linked. `mise run pad:host`. Then a relay boot on Switch 1, as in the host-port rounds. | `switch: streaming`. The relay works on the Switch. The longest gap and the core 1 wait are not longer than in the host-port rounds of 2026-11-13. | |
+| E11 | The `-host-port-inject` UF2 of this build, then the same UF2 of `7b90492` (2026.48). For each, nothing on the host port: `tools/hwtest/hwtest.py --label <build>-hp-inject --measure`. Flash the default UF2 again at the end. | The two builds give the same numbers: the pass mean within 1 µs, the pass max at most +50 µs, the injected p50 within 0.1 ms. | |
+| E12 | XInput mode: `padctl capture arm`, then a re-plug. Press A three times. `padctl capture get --out <file>`. | The log has each SETUP, each IN and OUT packet and each status, as in a capture of 2026.48. | |
+| E13 | Optional. XInput mode, Linux PC: unbind xpad from interface 0. With pyusb as root, `SET_FEATURE(ENDPOINT_HALT)` on endpoint `0x81` (`ctrl_transfer(0x02, 0x03, 0, 0x81)`). Wait 5 s. Then `CLEAR_FEATURE` (`ctrl_transfer(0x02, 0x01, 0, 0x81)`). Bind xpad again. | While the endpoint is halted, the menu, the OLED and the LEDs still work. After the clear the pad sends reports again, with no re-plug. | |
+| E14 | The menu: each page, the game screen for 5 minutes, two LED effects. Then the menu's Input mode: change to HID and back. | The OLED never stops and the LEDs move. Each restart gives a new device on the PC; the settings stay. | |
+| E15 | One hour of use in the default mode with a device on the host port. Then `mise run pad:crash`. | No reset in the hour. No crash record. | |

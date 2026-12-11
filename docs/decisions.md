@@ -22,6 +22,54 @@ decision. Each line links to the section that has the details.
 
 ## 2026-12-11
 
+- **The firmware takes embassy from git main** (owner, 2026-12-11: the
+  latest version of every dependency). Every embassy crate of `pad-rp`
+  comes from one commit of embassy's git main (`8b3dfe71`, through
+  `[patch.crates-io]`): embassy-rp, embassy-executor, embassy-time,
+  embassy-sync 0.9, embassy-usb 0.7, embassy-usb-driver 0.3 and
+  embassy-futures. embassy-usb 0.7 and its driver 0.3 are on crates.io,
+  but no embassy-rp release has a driver for 0.3 yet. Go back to
+  crates.io at the first embassy-rp release that has it. No USB
+  identity changes its descriptors; the answers that change are in
+  §10.2. ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+- **The patched copy of embassy-rp is gone.** Git main has both of its
+  changes: the end of a waiting EP0 stage at a new SETUP (2026-11-02;
+  main also ends it at a bus reset or a suspend) and the remote wakeup
+  (2026-11-03). ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+- **The firmware builds with Rust 1.100** (builder). Git main needs it
+  (`core::mem::DropGuard`). This changes "Rust 1.99 everywhere"
+  (2026-10-25) for `pad-rp/` only: `pad-rp/rust-toolchain.toml` pins
+  1.100. The root workspace, with the crates that gamepadii shares,
+  stays at 1.99, so gamepadii needs no change. The two projects still
+  raise the root's version together.
+  ([rust stack §10.8](design/rust-stack.md#108-tooling-and-tests))
+- **The host port uses `embassy_usb::host`** (builder), in place of
+  `embassy-usb-host` 0.1.0 (2026-11-06). It uses only the bus layer;
+  the enumeration stays the pad's own (2026-11-11). The patched
+  `rp-pio-usb-host` implements the host traits of driver 0.3, and has
+  no `fixed` and no `rp-pac` of its own now.
+  ([rust stack §10.3.1](design/rust-stack.md#1031-the-choice-m6-2026-11-06))
+- **Core 1's thread-mode state takes the core 1 lock** (builder).
+  embassy-sync 0.9 has no `ThreadModeRawMutex`. `pad-rp/src/core1_lock.rs`
+  keeps the rule of 2026-11-12 (no critical section for that state). It
+  also panics on core 0 and inside the same lock, which the old lock
+  did not check. ([glossary](design/glossary.md))
+- **The input loop sends nothing on a halted IN endpoint** (builder).
+  embassy-rp's write now waits while the endpoint is halted. The 1 ms
+  pass must not wait, so it checks the halt first (`usb::in_halted`).
+  It sends again after the host clears the halt, as after a disable.
+  ([rust stack §10.1](design/rust-stack.md#101-runtime-and-hal))
+- **The capture log keeps one entry for each packet** (builder). Driver
+  0.3 moves a whole transfer in one call. The capture wrapper cuts it
+  into packets of the endpoint's size, so a capture reads as before.
+  ([rust stack §10.2](design/rust-stack.md#102-usb-device))
+- **The USB interrupt's transfer code runs from RAM** (builder).
+  embassy-rp's interrupt now continues a transfer itself, and
+  `CriticalSectionRawMutex::lock` is not inlined; both go to
+  `.ram_text`, and `tools/ram-text.py` checks them. The host stack's
+  `wait_for_device_event` stays in the flash: its old pattern never
+  matched, and the host-port rounds passed so.
+  ([rust stack §10.3.5](design/rust-stack.md#1035-the-xip-cache-and-the-code-in-ram-2026-11-12))
 - **A patched embedded-graphics, for `az` 1.3 and `fixed` 1.31** (owner,
   2026-12-11: the latest version of every dependency).
   embedded-graphics 0.8.2 and embedded-graphics-core 0.4.1 ask for
@@ -30,8 +78,8 @@ decision. Each line links to the section that has the details.
   semver-compatible. The source is not changed. Both workspaces use them
   through `[patch.crates-io]`. padii-screen's own `Cargo.toml` still
   asks for crates.io: gamepadii's git dependency does not change. The
-  vendored rp-pio-usb-host asks for the release's `fixed` 1.31 again
-  (the pin to 1.28 of 2026-11-06 is gone). The Credits page names
+  pin of the vendored rp-pio-usb-host to `fixed` 1.28 (2026-11-06) is
+  gone; since the move to embassy main (above) it has no `fixed`. The Credits page names
   embedded-graphics as a `patched copy`. Remove the patch when an
   embedded-graphics release accepts az 1.3.
   ([§10.1](design/rust-stack.md#101-runtime-and-hal),

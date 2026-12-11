@@ -68,6 +68,7 @@ weight: 11
 | frame clock | The part of the host port that starts each USB frame on a fixed 1 ms grid: an alarm of the hardware timer interrupts core 1 10 µs before each frame start (`LEAD_US`; 30 µs until 2026-11-12), and a transfer starts the frame itself before a transaction that could run over it (§10.3.1, 2026-11-07). |
 | frame gap | The time between two USB frame starts on the host port, both with a keep-alive to an attached device (2026-11-12: the frames with no device do not count). The host port record keeps the longest (`longest_gap_us`). |
 | core 1 wait | The time between two runs of a 1 ms task on core 1's executor. The host port record keeps the longest and the place markers at that time (`longest_wait_us`, `late_places`). |
+| core 1 lock | The lock of the state that only core 1's thread mode uses (`pad-rp/src/core1_lock.rs`, since 2026-12-11): a flag, with no critical section and no hardware spinlock. A lock from core 0, from an interrupt, or inside the same lock panics (§10.1). embassy-sync's `ThreadModeRawMutex` did this until 2026-12-11. |
 | stack guard | The 32 bytes at the bottom of core 1's stack that embassy-rp's MPU region protects. A store there is a HardFault (§10.9.1). |
 | deepest chain | The largest sum of stack frames along one chain of direct calls on core 1: from its entry and from each of its tasks. `tools/stack-frames.py` checks it against core 1's stack (§10.9.1). |
 | retry (host port) | A new enumeration try of the same attach, after a back-off and a bus reset. At most four tries for each attach (§10.3.1). |

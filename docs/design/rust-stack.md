@@ -13,7 +13,7 @@ protocols, so we write them.
 
 | Choice | Crate | Version | Why |
 |---|---|---|---|
-| HAL + async runtime | `embassy-rp`, `embassy-executor`, `embassy-sync`, `embassy-time` | 0.10 / 0.10 / 0.8 / 0.5 (2026-03) | RP2040 and RP2350 (Cortex-M33) in one HAL, PIO programs for WS2812, rotary encoders and PWM, ADC with DMA, multicore with `spawn_core1` and `pause_core1`, a flash driver that already handles the "run from RAM, pause the other core" dance. |
+| HAL + async runtime | `embassy-rp`, `embassy-executor`, `embassy-sync`, `embassy-time` | 0.10 / 0.10 / 0.9 / 0.5, from embassy's git main since 2026-12-11 (0.10 / 0.10 / 0.8 / 0.5 of 2026-03 before) | RP2040 and RP2350 (Cortex-M33) in one HAL, PIO programs for WS2812, rotary encoders and PWM, ADC with DMA, multicore with `spawn_core1` and `pause_core1`, a flash driver that already handles the "run from RAM, pause the other core" dance. |
 | Alternative | `rp2040-hal` 0.12, `rp235x-hal` 0.4 | 2026-02 | Only if we want RTIC or the RISC-V cores. We do not. |
 
 Decision for the draft: embassy-rp. Core 0 runs a thread executor with
@@ -22,24 +22,52 @@ endpoint); core 1 runs a second executor for the services. The RISC-V
 (Hazard3) cores of the RP2350 have no embassy support; we ignore them.
 
 Open issue to watch: a lost timer alarm on the RP2350A with embassy-rp
-0.10.0 (embassy issue 6528).
+0.10.0 (embassy issue 6528). Not checked again on git main.
 
-**embassy-rp is patched** (2026-11-02): `pad-rp/vendor/embassy-rp` is
-0.10.0 with two changes in `src/usb.rs`, marked "picopadii patch".
-`pad-rp/Cargo.toml` uses it through `[patch.crates-io]`. Send both
-upstream, and remove the patch when a release has them.
+**embassy from git main** (2026-12-11; [decisions](../decisions.md),
+2026-12-11). `pad-rp/Cargo.toml` takes every embassy crate from one
+commit of embassy's git main (`8b3dfe71`, `[patch.crates-io]`):
+embassy-rp, embassy-executor, embassy-time, embassy-sync, embassy-usb,
+embassy-usb-driver and embassy-futures. The owner wants the latest
+version of each dependency. embassy-usb 0.7 and embassy-usb-driver 0.3
+are on crates.io, but no embassy-rp release has a driver for 0.3 yet.
+Go back to crates.io at the first embassy-rp release that has it. Git
+main needs Rust 1.100 (§10.8).
+
+**The patched embassy-rp, until 2026-12-11.** `pad-rp/vendor/embassy-rp`
+was 0.10.0 with two changes in `src/usb.rs`. embassy-rp's git main has
+both, in its own form, so the copy is gone:
 
 1. **EP0** (2026-11-02). In 0.10.0 the EP0 control pipe waits for ever
    in a data or status stage when the host gives up the transfer (a
    cancelled URB, or a process that ends). Then EP0 stops, also for
    standard requests, until a re-plug; the other endpoints still work.
-   With the patch, a new SETUP ends the waiting stage and drops the
-   armed EP0 buffers.
+   The patch ended the waiting stage at a new SETUP. On git main the
+   USB interrupt ends it at a new SETUP, a bus reset or a suspend.
 2. **Remote wakeup** (2026-11-03). In 0.10.0 `Bus::remote_wakeup`
-   returns `Unsupported`. With the patch it sets SIE_CTRL.RESUME
-   ("Device: Remote wakeup", the USB registers of the RP2040 and RP2350
+   returns `Unsupported`. The patch set SIE_CTRL.RESUME ("Device:
+   Remote wakeup", the USB registers of the RP2040 and RP2350
    datasheets), and the controller drives the resume signal (§5,
-   "Remote wakeup").
+   "Remote wakeup"). Git main sets the same bit.
+
+**What else changed with git main** (2026-12-11):
+
+- embassy-sync 0.9 has no `ThreadModeRawMutex`. Core 1's locks use the
+  core 1 lock (`pad-rp/src/core1_lock.rs`): a flag, with no critical
+  section, as before. It checks that the caller is core 1 in thread
+  mode. A blocking `CriticalSectionRawMutex` now has a flag too: a lock
+  inside the same lock panics.
+- embassy-rp's IN write waits while the endpoint is halted, and arms
+  the packet inside a critical section. The input loop does not write
+  to a halted endpoint (`usb::in_halted`): the 1 ms pass never waits
+  for a `CLEAR_FEATURE`.
+- The USB interrupt continues a transfer of more than one packet
+  (`InXfer::service`, `OutXfer::service`). These run from RAM
+  (§10.3.5).
+- The I2C driver is async from `I2c::new` and has its own timeout of
+  1 s. The OLED keeps its 50 ms timeout and its bus recovery.
+- The PIO: `PioWs2812::write_slice`, and `clock_divider_x256` in place
+  of a `fixed` number. The dividers have the same bits.
 
 **embedded-graphics is patched** (2026-12-11): `vendor/embedded-graphics`
 (0.8.2) and `vendor/embedded-graphics-core` (0.4.1), at the root of the
@@ -55,7 +83,8 @@ Remove the patch when an embedded-graphics release accepts az 1.3.
 
 ### 10.2 USB device
 
-`embassy-usb` 0.6 (2026-03) can express everything the identities need:
+`embassy-usb` 0.7 (from git main since 2026-12-11, §10.1; 0.6 of 2026-03
+before) can express everything the identities need:
 
 - a device class of our choice with no IAD (XInput is class 0xFF, Xbox
   One is 0xFF/0x47/0xD0),
@@ -69,10 +98,25 @@ Remove the patch when an embedded-graphics release accepts az 1.3.
 - string descriptors by index through the same handler (the 0xEE
   Microsoft OS 1.0 string),
 - MS OS 2.0 descriptors and WebUSB (for the config identity),
-- a device qualifier, and remote wake-up on `main` (unreleased).
+- a device qualifier, and remote wake-up.
 
 Descriptors are built at run time, so the identity for this boot is a
 plain `match`.
+
+**What a host sees of 0.7** (2026-12-11, from the embassy-usb source).
+The descriptors do not change. These answers do:
+
+- `SET_FEATURE` and `CLEAR_FEATURE` of `DEVICE_REMOTE_WAKEUP` stall
+  when the configuration does not set its remote-wakeup bit (USB 2.0
+  §9.4.1): every identity but XInput, XInput++ and the Switch Pro.
+- `GET_STATUS` of the device sets the self-powered bit of the
+  configuration: the Switch 2 Pro answers `01 00` (`00 00` before).
+- `SET_CONFIGURATION` clears the halt of each endpoint and starts its
+  data toggle at DATA0, also when the configuration does not change
+  (USB 2.0 §9.1.1.5). It also aborts an IN transfer that waits.
+- `GET_DESCRIPTOR` of the device or of the configuration with an index
+  other than 0 stalls (USB 2.0 §9.4.3; the pad has one configuration).
+- A control read with `wLength` 0 gets only the status stage.
 
 No Rust project emulates XInput, GIP, Switch Pro or the DualShock 4 on a
 microcontroller. We write them from the wire facts (descriptors, report
@@ -85,14 +129,21 @@ embassy-usb answers the standard requests (`GET_DESCRIPTOR`,
 never sees them. The capture log needs each one, so `main` builds the
 USB device on `capture::driver::Driver`, a thin wrapper of the
 embassy-rp driver (`usb::UsbDriver`). It implements the
-`embassy_usb_driver` traits: the control pipe tells the log each SETUP
-packet, each data stage and each status (`ack`, `stall`, the address),
-the bus each event and the attach, the endpoints each packet. It
-changes nothing that passes. With no capture armed, each call costs
-one atomic load; with one, a short lock and a copy of at most 72 bytes
-into the RAM log. No patch of embassy: the third patch would have been
-in the vendored embassy-rp, and the wrapper also works with another
-driver (stage 2).
+`embassy_usb_driver` traits. The bus tells the log each SETUP packet
+(`Event::Setup`), each data stage, each status (`ack`, `stall`, the
+address), each bus event and the attach. The endpoints tell it each
+packet. It changes nothing that passes. With no capture armed, each
+call costs one atomic load; with one, a short lock and a copy of at
+most 72 bytes into the RAM log. No patch of embassy: the wrapper also
+works with another driver (stage 2).
+
+Since driver 0.3 (2026-12-11) the control pipe is part of the bus, and
+a driver call moves a whole transfer or stage, not one packet. The
+wrapper cuts each one into packets of the endpoint's size, as the wire
+has them. So the log keeps one entry for each packet, and a capture
+reads as before. Two things are different. The log notes an IN data
+stage before the driver sends it. A status stage that the host gives
+up logs `ack`, because the driver does not tell the wrapper.
 
 ### 10.3 USB host (the risk of §9.1)
 
@@ -107,7 +158,8 @@ Three ways, in order of preference for this plan:
    from `embassy-usb-host` 0.1.0 (2026-05) into `embassy-usb` `main`,
    with a HID host class, a report descriptor parser, and a GIP (Xbox
    One) host class merged in 2026-04. We would pin a git revision until
-   embassy-usb 0.7.
+   embassy-usb 0.7. (Since 2026-12-11 the host port uses that stack,
+   `embassy_usb::host`; §10.3.1.)
 2. **FFI to Pico-PIO-USB and TinyUSB host (C).** What GP2040-CE uses. It
    is proven, it costs a C toolchain in the build and a polling shim, and
    it keeps the "host task on one core only" rule by construction.
@@ -136,6 +188,13 @@ no other change, and the enumeration is already written. Option 2
 (Pico-PIO-USB and TinyUSB through FFI) stays the fallback: it adds a C
 toolchain and a polling shim to the build.
 
+**Since 2026-12-11** the host stack is `embassy_usb::host` of
+embassy-usb 0.7 (§10.1), not `embassy-usb-host` 0.1.0. The firmware
+uses only its bus layer (`bus`, `BusController`, `BusHandle`,
+`BusState`): since 2026-11-11 the enumeration is the S16's own code
+(`pad-rp/src/host_enum.rs`). The PIO driver implements the host traits
+of embassy-usb-driver 0.3 (the patch below).
+
 **The patch.** `pad-rp/vendor/rp-pio-usb-host` is 0.1.0 without the
 `defmt` features that it turns on in the embassy crates (its code has
 no defmt). With them, embassy's asserts would lose the file and the
@@ -143,8 +202,11 @@ line in the crash record. `[patch.crates-io]` in `pad-rp/Cargo.toml`
 uses it. From 2026-11-06 to 2026-12-11 the copy also asked for `fixed`
 1.28 in place of 1.31: fixed 1.31 needs `az` 1.3, and
 `embedded-graphics` 0.8.2 asked for `az` ~1.2. Since 2026-12-11 the
-patched embedded-graphics (§10.1) accepts az 1.3, so the copy asks for
-the release's `fixed` 1.31 again.
+copy builds on embassy's git main (embassy-usb-driver 0.3, embassy-sync
+0.9, `pio` 0.4). It has no `fixed` now: a PIO clock divider is a 16.8
+number in a `u32` (`clock_divider_x256`). It uses embassy-rp's PAC
+(`unstable-pac`), not its own `rp-pac`. Each change is marked
+"picopadii patch (2026-12-11)".
 
 Since step 2 (2026-11-07) the vendored copy also has a source patch
 (`src/bus.rs`, `src/embassy.rs`, `src/tx_driver.rs`, each change marked
@@ -2040,6 +2102,36 @@ host-port build 610,220 and 182,538.
 Core 1's deepest chain (host-port): 26,631 bytes of 32,768, 6,137 free
 (`tools/stack-frames.py`).
 
+**Since embassy's git main (2026-12-11; §10.1).** embassy-rp's USB
+interrupt now continues a transfer itself, and the lock of an
+embassy-sync blocking mutex is a call. So these go to `.ram_text` too:
+
+- `InXfer::service` and `OutXfer::service`, the arm of an IN or OUT
+  packet, the data PID, the halt mark, the IN transfer's guard, and
+  embassy-rp's `write_transfer`;
+- embassy-sync 0.9's waker (`CriticalSectionWaker`; `AtomicWaker`
+  before) and `CriticalSectionRawMutex::lock`;
+- the core 1 lock (`core1_lock`).
+
+`tools/ram-text.py` checks `InXfer::service` and the lock. The double
+buffer code of embassy-rp stays in the flash: no endpoint of the pad
+has two buffers. The capture wrapper logs an IN transfer from the
+flash (`log_in`), and only while a capture records.
+
+`BusController::wait_for_device_event` (the host stack) stays in the
+flash. Its pattern of 2026-11-12 named the crate with 15 letters
+(`embassy_usb_host` has 16), so it never matched. The host-port rounds
+ran with it in the flash. In RAM it takes 2.4 KB from core 0's stack.
+
+| Build (release, RP2040) | `.ram_text` before / after | Core 0's stack free before / after |
+|---|---|---|
+| default (host port) | 40,308 / 43,960 | 12,032 / 6,924 |
+| `-no-port` | 28,132 / 31,600 | 32,524 / 28,020 |
+| host port with `inject` | 41,748 / 45,556 | 9,752 / 4,332 |
+
+"Before" is `main` at `292a766` (embassy-rp 0.10.0, patched). Core 1's
+deepest chain does not change (host port: 26,855 bytes, 5,913 free).
+
 #### 10.3.6 The host port's files (2026-11-13)
 
 `pad-rp/src/host_port/mod.rs` came near the module limit (1500 lines)
@@ -2304,6 +2396,11 @@ for CRC-style and Switch 2 Pro needs later.
 - Rust 1.99 everywhere (decided 2026-10-25): `rust-toolchain.toml` pins
   it, and every crate in the workspace declares `rust-version = "1.99"`.
   gamepadii uses the same version; the two projects raise it together.
+  **Except the firmware since 2026-12-11:** embassy's git main (§10.1)
+  needs Rust 1.100 (`core::mem::DropGuard`). `pad-rp/rust-toolchain.toml`
+  pins 1.100 for `pad-rp/` only, and `pad-rp` declares
+  `rust-version = "1.100"`. The root workspace, the shared crates among
+  it, stays at 1.99 with gamepadii.
 - `probe-rs` 0.32 (RP2040 and RP2350), `defmt` 1.2 with RTT, `panic-probe`.
 - UF2: `elf2uf2-rs` 2.2 as the cargo runner, `picotool` 2.3.1 for
   loading and for the binary info; `rp-binary-info` embeds the metadata

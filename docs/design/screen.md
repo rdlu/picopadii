@@ -587,9 +587,10 @@ part G is gone):
     its licence (an SPDX ID), indented. CC-BY and CC-BY-SA ask for
     credit; the pad gives it here.
   - *Code*: the main libraries (pad-rp's `about::CODE`, 14 crates: the
-    embassy crates, with embassy-rp a `patched copy`, embedded-graphics
-    (a `patched copy` since 2026-12-11), heapless, minicbor, cortex-m,
-    cortex-m-rt, defmt, portable-atomic, smart-leds): the name and version, then the licence. A host test
+    embassy crates, with embassy-rp `git main` (a `patched copy` until
+    2026-12-11), embedded-graphics (a `patched copy` since 2026-12-11),
+    heapless, minicbor, cortex-m, cortex-m-rt, defmt, portable-atomic,
+    smart-leds): the name and version, then the licence. A host test
     checks each against `pad-rp/Cargo.lock`, and `tools/credits.py
     --check` each licence against `cargo metadata`.
   - *Thanks*: `GP2040-CE, the inspiration` (owner, 2026-11-03).
