@@ -73,11 +73,11 @@ USB control pipe; [decisions](decisions.md), 2026-11-02).
 | embassy-executor | 0.10.0 | `MIT OR Apache-2.0` |  |
 | embassy-rp | 0.10.0 | `MIT OR Apache-2.0` | patched copy |
 | embassy-usb | 0.6.0 | `MIT OR Apache-2.0` |  |
-| embassy-time | 0.5.1 | `MIT OR Apache-2.0` |  |
+| embassy-time | 0.5.2 | `MIT OR Apache-2.0` |  |
 | embassy-sync | 0.8.0 | `MIT OR Apache-2.0` |  |
 | embassy-futures | 0.1.2 | `MIT OR Apache-2.0` |  |
 | embedded-graphics | 0.8.2 | `MIT OR Apache-2.0` |  |
-| heapless | 0.9.3 | `MIT OR Apache-2.0` |  |
+| heapless | 0.9.4 | `MIT OR Apache-2.0` |  |
 | minicbor | 2.3.1 | `BlueOak-1.0.0` |  |
 | cortex-m | 0.7.10 | `MIT OR Apache-2.0` |  |
 | cortex-m-rt | 0.7.7 | `MIT OR Apache-2.0` |  |
@@ -100,14 +100,14 @@ this repository (MIT).
 | Crate | Version | Licence | Builds | From |
 |---|---|---|---|---|
 | aes | 0.9.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| arrayvec | 0.7.8 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| arrayvec | 0.7.9 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | az | 1.2.1 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
 | bare-metal | 0.2.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | bitfield | 0.13.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | bitflags | 1.3.2 | `MIT/Apache-2.0` | RP2040, RP2350 | crates.io |
 | bitflags | 2.13.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | bytemuck | 1.25.2 | `Zlib OR Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
-| byteorder | 1.5.0 | `Unlicense OR MIT` | RP2040, RP2350 | crates.io |
+| byteorder | 1.5.1 | `Unlicense OR MIT` | RP2040, RP2350 | crates.io |
 | cfg-if | 1.0.5 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | cipher | 0.5.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | cordyceps | 0.3.5 | `MIT` | RP2040, RP2350 | crates.io |
@@ -128,8 +128,8 @@ this repository (MIT).
 | embassy-net-driver-channel | 0.4.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-rp | 0.10.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | vendored, patched (`pad-rp/vendor`) |
 | embassy-sync | 0.8.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| embassy-time | 0.5.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| embassy-time-driver | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| embassy-time | 0.5.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| embassy-time-driver | 0.2.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-time-queue-utils | 0.3.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-usb | 0.6.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | embassy-usb-driver | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -152,11 +152,10 @@ this repository (MIT).
 | futures-sink | 0.3.34 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | half | 2.7.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | hash32 | 0.3.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| heapless | 0.8.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| heapless | 0.9.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| hybrid-array | 0.4.15 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| heapless | 0.9.4 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| hybrid-array | 0.4.16 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | inout | 0.2.6 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| micromath | 2.1.0 | `Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
+| micromath | 2.2.0 | `Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
 | minicbor | 2.3.1 | `BlueOak-1.0.0` | RP2040, RP2350 | crates.io |
 | nb | 0.1.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | nb | 1.1.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -182,8 +181,8 @@ this repository (MIT).
 | rp-pio-usb-host | 0.1.0 | `MIT` | RP2040, RP2350 | vendored, patched (`pad-rp/vendor`) |
 | rp2040-boot2 | 0.3.0 | `BSD-3-Clause` | RP2040, RP2350 | crates.io |
 | sequential-storage | 8.0.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| serde | 1.0.229 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| serde_core | 1.0.229 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| serde | 1.0.230 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
+| serde_core | 1.0.230 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | sha2-const-stable | 0.1.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | smart-leds | 0.4.0 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | smart-leds-trait | 0.3.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
@@ -191,12 +190,12 @@ this repository (MIT).
 | stable_deref_trait | 1.2.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | static_cell | 2.1.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | typenum | 1.20.1 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| usb-device | 0.3.2 | `MIT` | RP2040, RP2350 | crates.io |
+| usb-device | 0.3.3 | `MIT` | RP2040, RP2350 | crates.io |
 | usbd-hid | 0.10.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | vcell | 0.1.3 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
 | void | 1.0.2 | `MIT` | RP2040, RP2350 | crates.io |
 | volatile-register | 0.2.2 | `MIT OR Apache-2.0` | RP2040, RP2350 | crates.io |
-| zerocopy | 0.8.63 | `BSD-2-Clause OR Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
+| zerocopy | 0.8.66 | `BSD-2-Clause OR Apache-2.0 OR MIT` | RP2040, RP2350 | crates.io |
 <!-- /credits:crates -->
 
 ## The docs site

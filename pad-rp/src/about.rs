@@ -28,11 +28,11 @@ pub const CODE: [Credit<'static>; 14] = [
     // The firmware builds a copy with one fix (pad-rp/vendor/embassy-rp).
     lib("embassy-rp", "0.10.0", "MIT OR Apache-2.0", "patched copy"),
     lib("embassy-usb", "0.6.0", "MIT OR Apache-2.0", ""),
-    lib("embassy-time", "0.5.1", "MIT OR Apache-2.0", ""),
+    lib("embassy-time", "0.5.2", "MIT OR Apache-2.0", ""),
     lib("embassy-sync", "0.8.0", "MIT OR Apache-2.0", ""),
     lib("embassy-futures", "0.1.2", "MIT OR Apache-2.0", ""),
     lib("embedded-graphics", "0.8.2", "MIT OR Apache-2.0", ""),
-    lib("heapless", "0.9.3", "MIT OR Apache-2.0", ""),
+    lib("heapless", "0.9.4", "MIT OR Apache-2.0", ""),
     lib("minicbor", "2.3.1", "BlueOak-1.0.0", ""),
     lib("cortex-m", "0.7.10", "MIT OR Apache-2.0", ""),
     lib("cortex-m-rt", "0.7.7", "MIT OR Apache-2.0", ""),

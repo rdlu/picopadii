@@ -132,7 +132,7 @@ padii-config = { path = "../crates/padii-config" }
 # messages core 1 encodes.
 padii-proto = { path = "../crates/padii-proto" }
 minicbor = { version = "2.3.1", default-features = false, features = ["derive"] }
-heapless = "0.9.3"
+heapless = "0.9.4"
 embedded-storage-async = "0.4.1"
 cortex-m = { version = "0.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7"
