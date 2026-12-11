@@ -4,7 +4,7 @@
 //! watchdog reset. Like the crash record, the section is NOLOAD: the
 //! startup code does not clear it, and the reset keeps SRAM.
 //!
-//! Why a reset: embassy-usb 0.6 builds the USB device once, from
+//! Why a reset: embassy-usb (0.7) builds the USB device once, from
 //! `'static` buffers, for one identity; its endpoints belong to tasks
 //! that never end, and embassy-rp's `Bus::disable` does nothing, so the
 //! device cannot be taken down and built again for another mode. The

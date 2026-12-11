@@ -25,11 +25,13 @@ use padii_screen::Credit;
 /// build: `docs/credits.md` lists those.
 pub const CODE: [Credit<'static>; 14] = [
     lib("embassy-executor", "0.10.0", "MIT OR Apache-2.0", ""),
-    // The firmware builds a copy with one fix (pad-rp/vendor/embassy-rp).
-    lib("embassy-rp", "0.10.0", "MIT OR Apache-2.0", "patched copy"),
-    lib("embassy-usb", "0.6.0", "MIT OR Apache-2.0", ""),
+    // Every embassy crate comes from one commit of embassy's git main
+    // (2026-12-11, pad-rp/Cargo.toml): no embassy-rp release has the USB
+    // driver of embassy-usb 0.7 yet.
+    lib("embassy-rp", "0.10.0", "MIT OR Apache-2.0", "git main"),
+    lib("embassy-usb", "0.7.0", "MIT OR Apache-2.0", ""),
     lib("embassy-time", "0.5.2", "MIT OR Apache-2.0", ""),
-    lib("embassy-sync", "0.8.0", "MIT OR Apache-2.0", ""),
+    lib("embassy-sync", "0.9.0", "MIT OR Apache-2.0", ""),
     lib("embassy-futures", "0.1.2", "MIT OR Apache-2.0", ""),
     // A copy that accepts az 1.3 (vendor/embedded-graphics, 2026-12-11).
     lib("embedded-graphics", "0.8.2", "MIT OR Apache-2.0", "patched copy"),

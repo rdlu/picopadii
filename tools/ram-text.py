@@ -47,6 +47,10 @@ MUST = [
     r"^_embassy_time_schedule_wake$",
     r"^TIMER_IRQ_0$",
     r"^USBCTRL_IRQ$",
+    # embassy-rp git main (2026-12-11): USBCTRL_IRQ moves an IN transfer
+    # on, and every embassy-sync blocking mutex calls this lock.
+    r"^<embassy_rp::usb::device::InXfer>::service::<embassy_rp::peripherals::USB>$",
+    r"^<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex>::lock$",
     r"^<embassy_rp::critical_section_impl::RpSpinlockCs as critical_section::Impl>::acquire$",
     r"^_critical_section_1_0_release$",
     r"^compiler_builtins::mem::memcpy$",

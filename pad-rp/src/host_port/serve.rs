@@ -29,7 +29,7 @@ use embassy_futures::select::{Either, select};
 use embassy_rp::peripherals::PIO0;
 use embassy_time::{Instant, Timer};
 use embassy_usb::driver::host::{UsbHostAllocator, pipe};
-use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType};
+use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointInterval, EndpointType};
 use padii_proto::host::{HostFailure, HostSpeed, MAX_HOST_REPORT};
 use rp_pio_usb_host::PioUsbAllocator;
 
@@ -82,13 +82,15 @@ pub(super) struct Start {
     pub(super) out_data1: bool,
 }
 
+/// The pipe of an interrupt endpoint. Its `bInterval` is in ms (full and
+/// low speed); the driver polls at least each frame (an interval of 0).
 fn pipe_info(ep: &Endpoint, direction: Direction) -> EndpointInfo {
-    EndpointInfo {
-        addr: EndpointAddress::from_parts(usize::from(ep.address & 0x0F), direction),
-        ep_type: EndpointType::Interrupt,
-        max_packet_size: ep.max_packet,
-        interval_ms: ep.interval,
-    }
+    EndpointInfo::new(
+        EndpointAddress::from_parts(usize::from(ep.address & 0x0F), direction),
+        EndpointType::Interrupt,
+        ep.max_packet,
+        EndpointInterval::from_ms(ep.interval),
+    )
 }
 
 pub(super) type OutPipe =
@@ -148,12 +150,7 @@ async fn poll(
     });
     // EP0 for the channel's control transfers: a pipe the driver cannot
     // make refuses them (`no-device`).
-    let ep0 = EndpointInfo {
-        addr: EndpointAddress::from_parts(0, Direction::In),
-        ep_type: EndpointType::Control,
-        max_packet_size: u16::from(target.device.max_packet0),
-        interval_ms: 0,
-    };
+    let ep0 = super::attach::ep0_info(u16::from(target.device.max_packet0));
     let mut control_pipe = handle.alloc_pipe::<pipe::Control, pipe::InOut>(addr, &ep0, None).ok();
     record(|r| r.polling(&ep, out.as_ref()));
     send_box(|b| b.open(out.map(|o| o.max_packet)));

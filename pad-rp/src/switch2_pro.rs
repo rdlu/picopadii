@@ -87,7 +87,8 @@ pub async fn commands(mut ep_in: EpIn, mut ep_out: EpOut) {
     let mut reply = [0u8; REPLY_MAX];
     loop {
         ep_out.wait_enabled().await;
-        let Ok(n) = ep_out.read(&mut req).await else { continue };
+        // One packet for each read: the buffer is one packet long.
+        let Ok(n) = ep_out.read_transfer(&mut req).await else { continue };
         if switch2_pro::is_init_start(&req[..n]) {
             crate::wake::count_init();
         }
@@ -95,8 +96,10 @@ pub async fn commands(mut ep_in: EpIn, mut ep_out: EpOut) {
         if let Some(l) = fb.led {
             snapshot::publish(|s| s.player_lights = l);
         }
+        // One packet for each write, as the console reads them (no
+        // zero-length packet after a full one).
         for packet in reply[..len].chunks(COMMAND_MAX) {
-            if ep_in.write(packet).await.is_err() {
+            if ep_in.write_transfer(packet, false).await.is_err() {
                 break;
             }
         }

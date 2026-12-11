@@ -186,7 +186,7 @@ fn style_of(l: Look) -> ScreenStyle {
 const CMDS: u8 = 0x00;
 const ONE_DATA: u8 = 0xC0;
 
-type Bus = I2c<'static, I2C0, i2c::Async>;
+type Bus = I2c<'static, embassy_rp::mode::Async>;
 
 #[derive(Clone, Copy, PartialEq, defmt::Format)]
 enum Controller {
@@ -264,21 +264,21 @@ impl defmt::Format for Error {
 
 /// Slices only, so the driver's transfer code is built once.
 async fn write(bus: &mut Bus, address: u8, bytes: &[u8]) -> Result<(), Error> {
-    match with_timeout(TIMEOUT, bus.write_async(address, bytes.iter().copied())).await {
+    match with_timeout(TIMEOUT, bus.write(address, bytes)).await {
         Ok(r) => r.map_err(Error::I2c),
         Err(_) => Err(Error::Timeout),
     }
 }
 
 async fn read(bus: &mut Bus, address: u8, buf: &mut [u8]) -> Result<(), Error> {
-    match with_timeout(TIMEOUT, bus.read_async(address, buf)).await {
+    match with_timeout(TIMEOUT, bus.read(address, buf)).await {
         Ok(r) => r.map_err(Error::I2c),
         Err(_) => Err(Error::Timeout),
     }
 }
 
 async fn write_read(bus: &mut Bus, address: u8, bytes: &[u8], buf: &mut [u8]) -> Result<(), Error> {
-    match with_timeout(TIMEOUT, bus.write_read_async(address, bytes.iter().copied(), buf)).await {
+    match with_timeout(TIMEOUT, bus.write_read(address, bytes, buf)).await {
         Ok(r) => r.map_err(Error::I2c),
         Err(_) => Err(Error::Timeout),
     }
@@ -1262,8 +1262,8 @@ pub async fn run(
     // NVIC of the core that makes the driver, so the FIFO refills of a
     // frame interrupt core 1 and never the scan loop of core 0.
     let mut config = i2c::Config::default();
-    config.frequency = 400_000;
-    let mut bus = I2c::new_async(i2c, scl, sda, Irqs, config);
+    config.frequency = embassy_rp::time::Hertz::khz(400);
+    let mut bus = I2c::new(i2c, scl, sda, Irqs, config);
 
     // The display's own power-up.
     Timer::after_millis(100).await;

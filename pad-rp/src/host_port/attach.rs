@@ -4,7 +4,10 @@
 //! **The enumeration** (2026-11-11; §10.3.1). The task enumerates a
 //! device in the order of a Switch 1 ([`enumerate`], the table of
 //! `host_enum.rs`), not with `embassy-usb-host`'s `enumerate`: the 8BitDo
-//! USB Adapter 2 left at that one's `SET_CONFIGURATION`.
+//! USB Adapter 2 left at that one's `SET_CONFIGURATION`. Since 2026-12-11
+//! the bus layer is `embassy_usb::host` (embassy-usb 0.7, which took the
+//! place of embassy-usb-host 0.1.0; design §10.3.1). The task uses only
+//! its root-port events and its pipes, not its addresses.
 
 use super::adopt::{Adopted, CARRY_ASKED, CARRY_DONE, adopt};
 use super::serve::{ControlPipe, Served, Target, serve};
@@ -21,8 +24,8 @@ use embassy_futures::select::{Either, select};
 use embassy_rp::peripherals::PIO0;
 use embassy_time::Timer;
 use embassy_usb::driver::host::{DeviceEvent, PipeError, UsbHostAllocator, UsbHostController, pipe};
-use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType, Speed};
-use embassy_usb_host::{BusController, BusHandle, BusState};
+use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointInterval, EndpointType, Speed};
+use embassy_usb::host::{BusController, BusHandle, BusState};
 use padii_proto::capture::{EP0_IN, Event as LogEvent};
 use padii_proto::host::{HostFailure, HostSpeed};
 use rp_pio_usb_host::{Bus, PioUsbAllocator, PioUsbController};
@@ -41,7 +44,7 @@ pub(super) async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<C
     static STATE: BusState = BusState::new();
     static CONFIG: StaticCell<[u8; CONFIG_LEN]> = StaticCell::new();
     let config = CONFIG.init([0; CONFIG_LEN]);
-    let (mut ctrl, handle) = embassy_usb_host::bus(bus.controller(), &STATE);
+    let (mut ctrl, handle) = embassy_usb::host::bus(bus.controller(), &STATE);
     loop {
         stall::HOST.at(stall::host::WAIT, 0);
         let resumes = rp_pio_usb_host::warm_resumes();
@@ -94,7 +97,6 @@ pub(super) async fn events(bus: &'static Bus<'static, PIO0>, mut carry: Option<C
             CARRY_DONE.store(true, Ordering::Relaxed);
             crate::config_service::wake();
         }
-        free_addresses(&handle);
         info!("host port: detach");
         if crate::proxy::on() {
             let ((to_device, lost_out), (to_console, lost_in)) = crate::proxy::counts();
@@ -132,9 +134,8 @@ pub(super) fn relay_reset() {
 async fn session(ctrl: &mut Ctrl, handle: &Handle, speed: Speed, s: HostSpeed, config: &mut [u8; CONFIG_LEN]) {
     let mut tries = Tries::new();
     loop {
-        // One device on the root port, no hub: every address is free
-        // again. (A failed `enumerate` can keep its address.)
-        free_addresses(handle);
+        // The device's address is ours (`host_enum::ADDRESS`), not from
+        // the bus layer's pool: nothing to free between two tries.
         stall::HOST.at(stall::host::ENUM, 0);
         // The try starts after its reset; no fault of an earlier transfer.
         let start = now_ms();
@@ -239,12 +240,7 @@ async fn retry(ctrl: &mut Ctrl, tries: &mut Tries, failure: HostFailure) -> bool
 /// after a second reset.
 async fn first_read(handle: &Handle, speed: Speed) -> Result<u8, HostFailure> {
     use embassy_usb::driver::host::UsbPipe;
-    let ep0 = EndpointInfo {
-        addr: EndpointAddress::from_parts(0, Direction::In),
-        ep_type: EndpointType::Control,
-        max_packet_size: speed.max_packet_size(),
-        interval_ms: 0,
-    };
+    let ep0 = ep0_info(speed.max_packet_size());
     let mut p = handle.alloc_pipe::<pipe::Control, pipe::InOut>(0, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
     let mut buf = [0u8; FIRST_READ_LEN];
     // wLength 18: `FIRST_READ_LEN`.
@@ -348,14 +344,21 @@ async fn enumerate(
     Ok((device, usize::from(facts.total_len)))
 }
 
+/// EP0 of a device, packets of `max_packet` bytes (embassy-usb-driver
+/// 0.3 makes an `EndpointInfo` with `new`; a control endpoint has no
+/// interval).
+pub(super) const fn ep0_info(max_packet: u16) -> EndpointInfo {
+    EndpointInfo::new(
+        EndpointAddress::from_parts(0, Direction::In),
+        EndpointType::Control,
+        max_packet,
+        EndpointInterval::NONE,
+    )
+}
+
 /// EP0 of the device on `addr`, packets of `max_packet` bytes.
 fn ep0_pipe(handle: &Handle, addr: u8, max_packet: u16) -> Result<ControlPipe, HostFailure> {
-    let ep0 = EndpointInfo {
-        addr: EndpointAddress::from_parts(0, Direction::In),
-        ep_type: EndpointType::Control,
-        max_packet_size: max_packet,
-        interval_ms: 0,
-    };
+    let ep0 = ep0_info(max_packet);
     handle.alloc_pipe::<pipe::Control, pipe::InOut>(addr, &ep0, None).map_err(|_| HostFailure::NoPipe)
 }
 
@@ -387,12 +390,7 @@ async fn control_in_tries(
 /// did not take the reset.
 async fn read_old_address(handle: &Handle, speed: Speed) -> Result<(), HostFailure> {
     use embassy_usb::driver::host::{TimeoutConfig, UsbPipe};
-    let ep0 = EndpointInfo {
-        addr: EndpointAddress::from_parts(0, Direction::In),
-        ep_type: EndpointType::Control,
-        max_packet_size: speed.max_packet_size(),
-        interval_ms: 0,
-    };
+    let ep0 = ep0_info(speed.max_packet_size());
     let mut p =
         handle.alloc_pipe::<pipe::Control, pipe::InOut>(OLD_ADDRESS, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
     let limit = core::time::Duration::from_millis(OLD_ADDRESS_MS);
@@ -439,18 +437,13 @@ pub(super) fn take_fault() -> Option<Fault> {
     Some(Fault { addr: f.addr, request: f.request, value_hi: f.value_hi, stage, answer, bad_pid, setups: f.setups })
 }
 
-/// Frees every device address: one device on the root port, no hub.
-fn free_addresses(handle: &Handle) {
-    for a in 1..=127 {
-        handle.free_address(a);
-    }
-}
-
 const fn host_speed(s: Speed) -> Option<HostSpeed> {
     match s {
         Speed::Low => Some(HostSpeed::Low),
         Speed::Full => Some(HostSpeed::Full),
-        Speed::High => None,
+        // High speed and faster. `Speed` is embassy's and
+        // `non_exhaustive` (embassy-usb-driver 0.3 has SuperSpeed too).
+        _ => None,
     }
 }
 

@@ -31,6 +31,7 @@
 //! tasks of core 1 between them (design §6.8.6).
 
 use crate::channel::{GameImages, hash_of};
+use crate::core1_lock::Core1RawMutex;
 use crate::game_view::{self, Bad, GameParts, Key, PlaceCache, Source, Splash};
 use crate::images;
 use crate::mode::Mode;
@@ -39,7 +40,7 @@ use crate::stall::{OLED, oled};
 use core::cell::RefCell;
 use core::sync::atomic::Ordering;
 use defmt::warn;
-use embassy_sync::blocking_mutex::{Mutex, raw::ThreadModeRawMutex};
+use embassy_sync::blocking_mutex::Mutex;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use padii_config::ImagePart;
@@ -66,9 +67,9 @@ struct GameCopy {
 
 /// Core 1 only: the config service writes it ([`publish`]) and the
 /// screen reads it, two tasks of core 1's thread-mode executor. A lock
-/// is a plain call (no critical section), so a draw in it does not hold
-/// up core 0, and no await is in a lock.
-static GAME: Mutex<ThreadModeRawMutex, RefCell<GameCopy>> =
+/// is a plain call (no critical section, `core1_lock`), so a draw in it
+/// does not hold up core 0, and no await is in a lock.
+static GAME: Mutex<Core1RawMutex, RefCell<GameCopy>> =
     Mutex::new(RefCell::new(GameCopy { active: false, images: GameImages::new(), splash: None }));
 
 /// The config service, after each pass: copies the game slot's state

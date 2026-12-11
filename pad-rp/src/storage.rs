@@ -62,7 +62,8 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicBool, Ordering};
 use defmt::{info, warn};
 use embassy_rp::Peri;
-use embassy_rp::flash::{Blocking, Error, Flash};
+use embassy_rp::flash::{Error, Flash};
+use embassy_rp::mode::Blocking;
 use embassy_rp::peripherals::FLASH;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
@@ -127,7 +128,7 @@ const _: () = assert!(padii_config::MAX_VARIANT_LEN <= MAX_VALUE);
 /// flash page.
 const PROGRAM_PAGE: usize = 256;
 
-type Driver = Flash<'static, FLASH, Blocking, FLASH_SIZE>;
+type Driver = Flash<'static, Blocking, FLASH_SIZE>;
 
 /// The one flash driver of both maps (the settings and the variants).
 ///
@@ -522,7 +523,7 @@ fn image_result(r: Result<(), Error>) -> Result<Option<usize>, padii_store::Erro
 /// The flash's unique ID (the channel's `Hello.board_uid`), read at
 /// [`open`].
 pub fn unique_id() -> [u8; 8] {
-    UID.lock(core::cell::Cell::get)
+    UID.lock(|u| u.get())
 }
 
 static UID: Mutex<CriticalSectionRawMutex, core::cell::Cell<[u8; 8]>> = Mutex::new(core::cell::Cell::new([0; 8]));
@@ -571,7 +572,7 @@ static USAGE: Mutex<CriticalSectionRawMutex, core::cell::Cell<Option<padii_store
 
 /// The settings map's use (see [`USAGE`]). No flash read.
 pub fn usage() -> Option<padii_store::Usage> {
-    USAGE.lock(core::cell::Cell::get)
+    USAGE.lock(|u| u.get())
 }
 
 /// Core 0: does the requests that [`request_save`], [`save`] and

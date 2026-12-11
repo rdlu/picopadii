@@ -1,5 +1,10 @@
 # RP2040/RP235x PIO-based USB host driver
 
+> picopadii patch (2026-12-11): this copy implements the host traits of
+> embassy-usb-driver 0.3 and works with `embassy_usb::host` of embassy-usb
+> 0.7 (embassy's git main), in place of embassy-usb-driver 0.2.2 and
+> `embassy-usb-host`. The rest of this README is upstream 0.1.0's.
+
 This crate implements a USB host driver for the RP2040 and RP235x microcontrollers using the PIO (Programmable
 Input/Output) feature. It allows these microcontrollers to act as USB hosts on arbitrary GPIO pins, without using
 dedicated USB hardware.

@@ -3,8 +3,9 @@
 //! S16's board file). In the `host-port` build only.
 //!
 //! One task on core 1 owns the port ([`run`]): the PIO driver
-//! (`rp-pio-usb-host`, patched), the enumeration (`embassy-usb-host`), the
-//! retries, and the polls of the device's input endpoint. It keeps a
+//! (`rp-pio-usb-host`, patched), the bus layer (`embassy_usb::host`), the
+//! enumeration (`host_enum.rs`), the retries, and the polls of the
+//! device's input endpoint. It keeps a
 //! [`Record`] that the channel answers (`HostPort`, `padctl host`). It
 //! forwards nothing to the pad's own USB device and does not touch the
 //! input pipeline (the relays come later, console authentication §2.6).
@@ -66,7 +67,7 @@ use embassy_rp::Peri;
 use embassy_rp::bind_interrupts;
 use embassy_rp::peripherals::{PIN_23, PIN_24, PIO0};
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, ThreadModeRawMutex};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use rp_pio_usb_host::{Bus, Pulldown};
@@ -85,10 +86,11 @@ bind_interrupts!(struct Irqs {
 /// host task's other work: a rare 90 µs on core 0's pass with a device
 /// streaming (A7). The frame interrupt waited too. These need no lock
 /// between the cores: only core 1's thread mode uses them (the host task
-/// and the config service), never an interrupt or core 0. A
-/// `ThreadModeRawMutex` takes no spinlock and turns no interrupt off; it
-/// panics in an interrupt.
-type Core1 = ThreadModeRawMutex;
+/// and the config service), never an interrupt or core 0. The core 1 lock
+/// (`core1_lock`; embassy-sync's `ThreadModeRawMutex` until 2026-12-11)
+/// takes no spinlock and turns no interrupt off. It panics on core 0 and
+/// in an interrupt.
+type Core1 = crate::core1_lock::Core1RawMutex;
 
 /// The record. The host task writes it, the config service reads it
 /// (both on core 1, thread mode).

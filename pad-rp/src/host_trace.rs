@@ -13,9 +13,9 @@ use padii_proto::HostAdoptFailure;
 use padii_proto::host::HostFailure;
 use padii_proto::host_trace::{HostAnswer, HostLine, HostStage, HostStep, HostStepKind, HostTrace};
 
-/// The address that the last session most likely had: the host stack
-/// gives the first free address, and every address is free again before
-/// each enumeration (`host_port::free_addresses`).
+/// The address that the last session most likely had: each enumeration
+/// gives the device `host_enum::ADDRESS` (until 2026-12-11 the
+/// host stack's first free address, which was the same 1).
 pub const OLD_ADDRESS: u8 = 1;
 
 /// The time limit of the read on [`OLD_ADDRESS`]: a device that kept its

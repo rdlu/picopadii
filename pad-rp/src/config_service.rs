@@ -345,7 +345,7 @@ pub fn variant_names() -> VariantNames {
 
 /// The screen's read, each frame.
 pub fn layer_view() -> LayerView {
-    LAYER_VIEW.lock(Cell::get)
+    LAYER_VIEW.lock(|v| v.get())
 }
 
 /// The theme IDs of this build, in order (the theme key cycles them).

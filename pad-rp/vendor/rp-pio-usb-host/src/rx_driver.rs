@@ -116,7 +116,8 @@ impl<'d, PIO: UsbPioInstance> RxDriver<'d, PIO> {
 
         let mut detcfg = PioConfig::default();
         detcfg.use_program(&self.edge_loaded, &[]);
-        detcfg.clock_divider = crate::clock::pio_clkdiv_for(if low {
+        // picopadii patch (2026-12-11): `clock_divider_x256` (embassy-rp main).
+        detcfg.clock_divider_x256 = crate::clock::pio_clkdiv_for(if low {
             DET_CLOCK_HZ_LS
         } else {
             DET_CLOCK_HZ_FS

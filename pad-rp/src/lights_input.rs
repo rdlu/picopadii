@@ -120,10 +120,10 @@ impl KeyActions {
             return set;
         }
         let dirs = [Dpad::UP, Dpad::DOWN, Dpad::LEFT, Dpad::RIGHT];
-        for i in 0..self.len {
+        for (i, action) in self.action.iter().take(self.len).enumerate() {
             // As `keyboard::encode_with` reads the map: each button bit
             // and each direction of the action.
-            let sends = match self.action[i] {
+            let sends = match *action {
                 Action::None => false,
                 Action::Button(b) => (0..32).any(|n| b.0 >> n & 1 == 1 && map.buttons[n] == usage),
                 Action::Dpad(d) => dirs.iter().zip(map.dpad).any(|(x, k)| d.contains(*x) && k == usage),
@@ -139,8 +139,8 @@ impl KeyActions {
     /// sign, `suspend.rs`).
     pub fn with_button(&self, b: Buttons) -> KeySet {
         let mut set = KeySet::EMPTY;
-        for i in 0..self.len {
-            if let Action::Button(x) = self.action[i]
+        for (i, action) in self.action.iter().take(self.len).enumerate() {
+            if let Action::Button(x) = *action
                 && x.contains(b)
             {
                 set = set.with(i);

@@ -25,7 +25,8 @@
 use crate::board;
 use crate::sticks::{MAX_CHANNELS, Plan, Positions, Sticks};
 use embassy_rp::Peri;
-use embassy_rp::adc::{self, Blocking};
+use embassy_rp::adc;
+use embassy_rp::mode::Blocking;
 use embassy_rp::pac;
 use embassy_rp::peripherals::ADC;
 use padii_core::analog::combine;

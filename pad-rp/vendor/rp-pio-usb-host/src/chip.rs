@@ -6,7 +6,9 @@
 //! original RP2040 0..31 window.
 
 use crate::pio_instance::UsbPioInstance;
-use rp_pac as pac;
+// picopadii patch (2026-12-11): embassy-rp's PAC (`unstable-pac`), so that the
+// build has one PAC. embassy-rp main takes rp-pac from git.
+use embassy_rp::pac;
 
 #[cfg(any(
     all(feature = "rp2040", feature = "rp235xa"),
@@ -26,9 +28,9 @@ compile_error!("Select one RP chip feature: rp2040, rp235xa, or rp235xb");
 /// `IO_BANK0` write outside the timing-critical path.
 pub(crate) fn set_gpio_input_inversion(pin: u8, invert: bool) {
     let inover = if invert {
-        pac::io::vals::Inover::INVERT
+        pac::io::vals::Inover::Invert
     } else {
-        pac::io::vals::Inover::NORMAL
+        pac::io::vals::Inover::Normal
     };
     pac::IO_BANK0
         .gpio(pin as usize)

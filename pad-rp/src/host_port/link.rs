@@ -56,7 +56,9 @@ fn trace_reply() -> padii_proto::HostTrace {
     let first = line.first.map(|l| match l {
         None => padii_proto::HostLine::Empty,
         Some(Speed::Low) => padii_proto::HostLine::Low,
-        Some(Speed::Full | Speed::High) => padii_proto::HostLine::Full,
+        // Full speed (the PIO port has no faster line). `Speed` is
+        // embassy's and `non_exhaustive`.
+        Some(_) => padii_proto::HostLine::Full,
     });
     TRACE.lock(|t| {
         let mut t = t.borrow_mut();

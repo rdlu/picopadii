@@ -36,6 +36,7 @@ mod carry;
 mod channel;
 mod config;
 mod config_service;
+mod core1_lock;
 mod crash;
 mod front;
 mod game_view;
@@ -90,7 +91,7 @@ mod zen;
 use defmt::{info, warn};
 use defmt_rtt as _;
 use embassy_executor::{Executor, Spawner};
-use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
+use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::multicore::{Stack, spawn_core1};
 use embassy_rp::peripherals::{ADC, DMA_CH0, PIO1, USB};
 use embassy_rp::pio::Pio;
@@ -196,7 +197,7 @@ async fn start(spawner: Spawner) {
         // SAFETY: each input GPIO is taken once, here, and no other code
         // uses it: `board` checks at build time that no input is one of
         // the typed pins that `main` and the core 1 tasks take.
-        Input::new(unsafe { AnyPin::steal(gpio) }, Pull::Up)
+        unsafe { input_pin(gpio) }
     });
     // The keys held at plug-in: the way back to BOOTSEL, and the input
     // mode. Not after a crash: the keys may still be held from before the
@@ -264,7 +265,7 @@ async fn start(spawner: Spawner) {
     // `board` checks at build time that the board data agrees.
     let Pio { mut common, sm0, .. } = Pio::new(p.PIO1, Irqs);
     let program = PioWs2812Program::new(&mut common);
-    let ws = PioWs2812::new(&mut common, sm0, p.DMA_CH0, Irqs, p.PIN_28, &program);
+    let ws = PioWs2812::new(&mut common, sm0, p.PIN_28, p.DMA_CH0, Irqs, &program);
     // The config and the game slot go to core 1 in a static: core 1's
     // closure is on its stack three times while core 1 runs (round M,
     // design §10.9.1). The closure holds only small values.
@@ -367,6 +368,43 @@ async fn start(spawner: Spawner) {
     // pass.
     #[cfg(feature = "core1-watch")]
     spawner.spawn(watch::check().expect("each task is spawned once"));
+}
+
+/// Every input GPIO is one of GPIO 0 to 29, which [`input_pin`] names.
+const _: () = {
+    let mut i = 0;
+    while i < board::INPUT_GPIOS.len() {
+        assert!(board::INPUT_GPIOS[i] < 30, "an input GPIO above 29");
+        i += 1;
+    }
+};
+
+/// The input on GPIO `gpio`, with the pull-up. embassy-rp has no pin type
+/// for any GPIO since its git main of 2026-12 (no `AnyPin`): each number
+/// names its typed pin. The pad as before: SIO, the input buffer on, the
+/// pull-up, no output.
+///
+/// # Safety
+///
+/// No other code takes GPIO `gpio`.
+unsafe fn input_pin(gpio: u8) -> Input<'static> {
+    use embassy_rp::peripherals as p;
+    macro_rules! pins {
+        ($($n:literal => $pin:ident),* $(,)?) => {
+            match gpio {
+                // SAFETY: the caller's.
+                $($n => Input::new(unsafe { p::$pin::steal() }, Pull::Up),)*
+                _ => unreachable!("the input GPIOs are below 30 (the const check above)"),
+            }
+        };
+    }
+    pins!(
+        0 => PIN_0, 1 => PIN_1, 2 => PIN_2, 3 => PIN_3, 4 => PIN_4, 5 => PIN_5, 6 => PIN_6, 7 => PIN_7,
+        8 => PIN_8, 9 => PIN_9, 10 => PIN_10, 11 => PIN_11, 12 => PIN_12, 13 => PIN_13, 14 => PIN_14,
+        15 => PIN_15, 16 => PIN_16, 17 => PIN_17, 18 => PIN_18, 19 => PIN_19, 20 => PIN_20, 21 => PIN_21,
+        22 => PIN_22, 23 => PIN_23, 24 => PIN_24, 25 => PIN_25, 26 => PIN_26, 27 => PIN_27, 28 => PIN_28,
+        29 => PIN_29,
+    )
 }
 
 /// The pressed keys, from GPIO bank 0 in one read: the keys pull the pins
@@ -675,8 +713,10 @@ async fn input_task(
         }
         wake::count_ask(ask);
 
-        if !usb::in_enabled() {
-            // Not configured, or a bus reset: send the state again later.
+        if !usb::in_enabled() || usb::in_halted() {
+            // Not configured, a bus reset, or the host halted the endpoint
+            // (a write would wait for the end of the halt): send the state
+            // again later.
             sent = None;
             in_flight = false;
             sticky_home.dropped();
@@ -705,7 +745,7 @@ async fn input_task(
             match usb::revoke_in() {
                 usb::Revoke::Revoked => {
                     // The buffer is free under the abort: the write arms at once.
-                    let armed = ep_in.write(&report).await.is_ok();
+                    let armed = ep_in.write_transfer(&report, false).await.is_ok();
                     usb::end_revoke();
                     if armed {
                         switch_pro::replaced(r);
@@ -763,8 +803,11 @@ async fn input_task(
                 Some(false) => 0,
                 None => mode.encode(&frame, sample, &mut report),
             };
-            // The buffer is free, so the write arms the report and returns.
-            if len > 0 && ep_in.write(&report[..len]).await.is_ok() {
+            // The buffer is free, so the write arms the report and returns:
+            // one packet, and no zero-length packet after it (`false`; with
+            // `true` a full packet waits for the host, design §10.2). An
+            // empty write would send a zero-length packet.
+            if len > 0 && ep_in.write_transfer(&report[..len], false).await.is_ok() {
                 timing.armed(embassy_time::Instant::now().as_micros());
                 if cfg!(feature = "measure") {
                     measure_pin.toggle();
@@ -808,9 +851,13 @@ fn macros_play(mode: Mode) -> bool {
 #[embassy_executor::task]
 async fn feedback_task(mut ep_out: usb::EpOut, mode: Mode) {
     let mut buf = [0u8; 64];
+    // One packet for each read, as before embassy-usb-driver 0.3: a read
+    // of more than one packet waits for the next packet after a full one
+    // (XInput's packets are 32 bytes).
+    let mps = usize::from(ep_out.info().max_packet_size).min(buf.len());
     loop {
         ep_out.wait_enabled().await;
-        let Ok(n) = ep_out.read(&mut buf).await else { continue };
+        let Ok(n) = ep_out.read_transfer(&mut buf[..mps]).await else { continue };
         if mode == Mode::SwitchPro {
             switch_pro::output(&buf[..n]);
             continue;

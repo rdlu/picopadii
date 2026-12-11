@@ -4,6 +4,9 @@
 //! clock's entry points (a frame interrupt, or an idle task), and exposes the
 //! host-controller/allocator types used by `embassy-usb-host`.
 //!
+//! picopadii patch (2026-12-11): the traits are embassy-usb-driver 0.3's, and
+//! the host stack is `embassy_usb::host` of embassy-usb 0.7.
+//!
 //! picopadii patch (2026-11-07): the keep-alives come from a frame clock with a
 //! fixed 1 ms grid ([`Bus::frame_interrupt`], called from a hardware timer
 //! interrupt by the firmware), not from an async task that runs when its
@@ -660,7 +663,9 @@ impl<'a, 'd: 'a, PIO: UsbPioInstance> UsbHostAllocator<'a> for PioUsbAllocator<'
             addr,
             ep: endpoint.addr.index() as u8,
             mps: endpoint.max_packet_size,
-            interval_us: (u32::from(endpoint.interval_ms) * 1000).max(FRAME_INTERVAL_US),
+            // picopadii patch (2026-12-11): embassy-usb-driver 0.3 gives the
+            // interval as an `EndpointInterval` (125 µs microframes).
+            interval_us: (endpoint.interval.microframes() * 125).max(FRAME_INTERVAL_US),
             toggle_data1: false,
             timeout: TimeoutConfig::default(),
             _markers: PhantomData,

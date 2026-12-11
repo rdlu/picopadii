@@ -7,7 +7,9 @@ target = "thumbv6m-none-eabi"
 runner = "probe-rs run --chip RP2040"
 rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tlink-rp.x", "-C", "link-arg=-Tdefmt.x"]
 
-[target.thumbv8m.main-none-eabihf]
+# Quoted: the dots of the target name are not TOML table keys (cargo 1.100
+# warns about the unquoted form).
+[target."thumbv8m.main-none-eabihf"]
 runner = "probe-rs run --chip RP235x"
 rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
 

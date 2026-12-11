@@ -3,7 +3,7 @@ name = "pad-rp"
 description = "The picopadii firmware binary for the RP2040 and the RP2350."
 version = "2026.48.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/rdlu/picopadii"
 publish = false
@@ -11,7 +11,7 @@ publish = false
 # Its own workspace: the root workspace excludes it, and this keeps cargo
 # from looking further up (a worktree inside another checkout).
 [workspace]
-# The patched embassy-rp (the [patch] below) is not ours to lint.
+# The patched rp-pio-usb-host (the [patch] below) is not ours to lint.
 exclude = ["vendor", "xsm3-stub", "xsm3-check"]
 
 # The same lints as the root workspace ([workspace.lints] there).
@@ -92,12 +92,12 @@ no-channel-interface = []
 # default build.
 xsm3 = ["dep:xsm3"]
 # The host port (M6, 2026-11-06; design §9.1, §10.3): a USB host on PIO0
-# (GPIO 23 D+, 24 D-) with rp-pio-usb-host and embassy-usb-host. A core 1
+# (GPIO 23 D+, 24 D-) with rp-pio-usb-host and `embassy_usb::host`. A core 1
 # task enumerates what is plugged in and keeps a record that the channel
 # answers (`HostPort`, `padctl host`). The system clock is 132 MHz
 # (RP2040) and 150 MHz (RP2350) in this build (the HAL's 125 and 150 in
 # the default; design §10.3.1). Not in the default build.
-host-port = ["dep:rp-pio-usb-host", "dep:embassy-usb-host"]
+host-port = ["dep:rp-pio-usb-host", "embassy-usb/host"]
 # The 144 MHz test build (2026-11-09; design §10.3.1): the host port
 # with the RP2040's system clock at 144 MHz (VCO 1440 MHz, ÷ 5 ÷ 2; the
 # core at 1.15 V), so that each PIO divider of the driver is a whole
@@ -120,9 +120,11 @@ padii-lights = { path = "../crates/padii-lights" }
 embassy-rp = { version = "0.10", features = ["unstable-pac", "time-driver", "critical-section-impl", "binary-info"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }
 embassy-time = "0.5"
-embassy-sync = "0.8"
-# XInput has 5 interfaces with the channel; embassy-usb allows 4 by default.
-embassy-usb = { version = "0.6", features = ["max-interface-count-6"] }
+embassy-sync = "0.9"
+# The device stack only; the host-port feature adds `embassy_usb::host`.
+# The most interfaces of an identity are 4 (XInput), the default limit:
+# 6 keeps room, because one more interface than the limit panics at boot.
+embassy-usb = { version = "0.7", default-features = false, features = ["device", "max-interface-count-6"] }
 embassy-futures = "0.1"
 # The settings storage (src/storage.rs) and the config schema
 # (src/config.rs).
@@ -148,10 +150,10 @@ embedded-graphics = "=0.8.2"
 # The XSM3 responder (the `xsm3` feature). A stand-in until the build
 # names the real crate: the [patch] below.
 xsm3 = { version = "0.1.0", optional = true }
-# The host port (the `host-port` feature): the PIO USB host driver and the
-# embassy host stack (enumeration). rp-pio-usb-host is patched (below).
+# The host port (the `host-port` feature): the PIO USB host driver. It is
+# patched (below). The enumeration is ours (src/host_enum.rs); the
+# `embassy_usb::host` bus layer only gives the root port's events.
 rp-pio-usb-host = { version = "0.1.0", optional = true }
-embassy-usb-host = { version = "0.1.0", optional = true }
 # The 144 MHz test build (`clk-144`): the generic 03h boot2, which
 # src/boot2.rs gives another SPI clock divider.
 rp2040-boot2 = { version = "0.3.0", optional = true }
@@ -166,21 +168,36 @@ incremental = false
 [profile.dev]
 opt-level = "s"
 
-# embassy-rp 0.10.0 with two changes in the USB driver (vendor/embassy-rp,
-# `src/usb.rs`, "picopadii patch"); send both upstream:
-# 1. A new SETUP ends a data or status stage that waits. Without it, one
-#    abandoned EP0 transfer stops EP0 until a re-plug (2026-11-02).
-# 2. `Bus::remote_wakeup` sets SIE_CTRL.RESUME. In 0.10.0 it returns
-#    `Unsupported`, so the pad cannot wake a host (2026-11-03).
-# Remove the patch when an embassy-rp release has both.
+# embassy from git main at one commit (2026-12-11; design §10.1): the
+# owner wants the latest version of each dependency. embassy-usb 0.7,
+# embassy-usb-driver 0.3 and embassy-sync 0.9 are on crates.io, but no
+# embassy-rp release has driver 0.3 yet. Git main's embassy-rp has both
+# changes that our copy of embassy-rp 0.10.0 had (vendor/embassy-rp until
+# 2026-12-11):
+# 1. A new SETUP ends a data or status stage that waits (2026-11-02). Main
+#    also ends it at a bus reset or a suspend (`control_aborted`).
+# 2. `Bus::remote_wakeup` sets SIE_CTRL.RESUME (2026-11-03).
+# Every embassy crate comes from the same commit: embassy-time-driver has
+# `links`, so two copies do not build, and two embassy-usb-driver copies
+# have two `Driver` traits. The crates that come only through a git
+# crate's path dependencies (time-driver, time-queue-utils, hal-internal,
+# embedded-hal, executor-macros) need no line. Go back to crates.io at
+# the first embassy-rp release with driver 0.3.
 [patch.crates-io]
-embassy-rp = { path = "vendor/embassy-rp" }
-# rp-pio-usb-host 0.1.0 with no defmt features (vendor/rp-pio-usb-host/
-# Cargo.toml, "picopadii patch"; 2026-11-06). Its `fixed` is the
-# release's "1.31.0" again since 2026-12-11. Since 2026-11-07 its source
-# has the frame clock, the busy stage and the reset without the bus lock
-# (src/bus.rs, src/embassy.rs; design §10.3.1). Keep the copy until a
-# release has those changes.
+embassy-rp = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-usb-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8b3dfe71a02441ba25ffd609620017176ccf6c3d" }
+# rp-pio-usb-host 0.1.0 with our changes (vendor/rp-pio-usb-host,
+# "picopadii patch"): since 2026-11-07 its source has the frame clock, the
+# busy stage and the reset without the bus lock (src/bus.rs,
+# src/embassy.rs; design §10.3.1). Since 2026-12-11 it builds on embassy
+# main: embassy-usb-driver 0.3, embassy-sync 0.9, pio 0.4, and the PAC and
+# the PIO clock divider of embassy-rp main. Keep the copy until a release
+# has those changes.
 rp-pio-usb-host = { path = "vendor/rp-pio-usb-host" }
 # The xsm3 crate has no remote and is not on crates.io: the stand-in, so
 # that every clone resolves. `--config 'patch.crates-io.xsm3.path=...'`

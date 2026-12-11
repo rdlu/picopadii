@@ -5,7 +5,9 @@
 //! direct PAC MMIO accesses.
 
 use crate::pio_instance::UsbPioInstance;
-use rp_pac as pac;
+// picopadii patch (2026-12-11): embassy-rp's PAC (`unstable-pac`), so that the
+// build has one PAC. embassy-rp main takes rp-pac from git.
+use embassy_rp::pac;
 
 /// RAM-safe microsecond timebase.
 ///

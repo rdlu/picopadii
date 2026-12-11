@@ -113,7 +113,12 @@ def origin(p: dict) -> str:
         return "this project"
     if p["source"].startswith("registry+"):
         return "crates.io"
-    return p["source"].split("+")[0]
+    # git+https://github.com/OWNER/REPO?rev=REV#REV: the repository and
+    # the commit (the embassy crates since 2026-12-11).
+    kind, _, url = p["source"].partition("+")
+    repo = url.split("?")[0].split("#")[0].removeprefix("https://github.com/")
+    rev = url.rpartition("#")[2][:8]
+    return f"{kind}, `{repo}` {rev}" if kind == "git" else kind
 
 
 def crates(builds: dict[str, dict]) -> str:

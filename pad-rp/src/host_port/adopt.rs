@@ -23,7 +23,6 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use defmt::{info, warn};
 use embassy_time::Timer;
 use embassy_usb::driver::host::{UsbHostAllocator, pipe};
-use embassy_usb::driver::{Direction, EndpointAddress, EndpointInfo, EndpointType};
 use padii_proto::HostAdoptFailure;
 use padii_proto::host::{HostFailure, HostSpeed};
 
@@ -131,12 +130,7 @@ pub(super) async fn adopt(
 /// that changes no state (USB 2.0 §9.4.3). The bytes' count.
 async fn check_old_address(handle: &Handle, c: &Carry, buf: &mut [u8; 18]) -> Result<usize, HostFailure> {
     use embassy_usb::driver::host::{TimeoutConfig, UsbPipe};
-    let ep0 = EndpointInfo {
-        addr: EndpointAddress::from_parts(0, Direction::In),
-        ep_type: EndpointType::Control,
-        max_packet_size: u16::from(c.device.max_packet0),
-        interval_ms: 0,
-    };
+    let ep0 = super::attach::ep0_info(u16::from(c.device.max_packet0));
     let mut p =
         handle.alloc_pipe::<pipe::Control, pipe::InOut>(c.address, &ep0, None).map_err(|_| HostFailure::NoPipe)?;
     let limit = core::time::Duration::from_millis(carry::CHECK_MS);

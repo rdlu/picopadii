@@ -91,7 +91,8 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
         txcfg.use_program(&tx_loaded, &[lower, higher]);
         txcfg.set_set_pins(&[lower, higher]);
         txcfg.set_out_pins(&[lower, higher]);
-        txcfg.clock_divider = crate::clock::pio_clkdiv_for(TX_CLOCK_HZ_FS);
+        // picopadii patch (2026-12-11): `clock_divider_x256` (embassy-rp main).
+        txcfg.clock_divider_x256 = crate::clock::pio_clkdiv_for(TX_CLOCK_HZ_FS);
         txcfg.fifo_join = FifoJoin::TxOnly;
         txcfg.shift_out = ShiftConfig {
             threshold: 32,
@@ -149,14 +150,15 @@ impl<'a, PIO: UsbPioInstance> TxDriver<'a, PIO> {
             TX_START_INSTR_J_HIGH_ON_HIGHER
         };
 
-        self.txcfg.clock_divider = crate::clock::pio_clkdiv_for(if speed == Speed::Low {
+        self.txcfg.clock_divider_x256 = crate::clock::pio_clkdiv_for(if speed == Speed::Low {
             TX_CLOCK_HZ_LS
         } else {
             TX_CLOCK_HZ_FS
         });
-        // The register layout of `set_config` (16.8 in bits 31:8).
-        self.bus_clkdiv = self.txcfg.clock_divider.to_bits() << 8;
-        self.eop_clkdiv = crate::clock::pio_clkdiv_for(crate::line::EOP_CLOCK_HZ).to_bits() << 8;
+        // The register layout of `set_config` (16.8 in bits 31:8). picopadii
+        // patch (2026-12-11): the 16.8 value is a u32 (embassy-rp main).
+        self.bus_clkdiv = self.txcfg.clock_divider_x256 << 8;
+        self.eop_clkdiv = crate::clock::pio_clkdiv_for(crate::line::EOP_CLOCK_HZ) << 8;
         self.tx_sm.set_config(&self.txcfg);
         self.tx_sm.set_enable(true);
         unsafe {

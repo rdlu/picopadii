@@ -1,7 +1,9 @@
 //! PIO instance abstraction used by timing-critical PAC access helpers.
 
 use embassy_rp::pio::Instance;
-use rp_pac as pac;
+// picopadii patch (2026-12-11): embassy-rp's PAC (`unstable-pac`), so that the
+// build has one PAC. embassy-rp main takes rp-pac from git.
+use embassy_rp::pac;
 
 /// A PIO block usable by the PIO-USB host transport
 ///

@@ -9,12 +9,20 @@
 # will likely look very different (and much more reasonable).
 # See Cargo.toml.orig for the original contents.
 
-# picopadii patch (2026-11-06): the embassy crates have no `defmt` feature
-# here; the code uses no defmt. From 2026-11-06 to 2026-12-11 `fixed` was
-# "1.28", for embedded-graphics 0.8.2's az ~1.2. Now `fixed` is the
-# release's "1.31.0" again: ../../../vendor/embedded-graphics accepts az
-# 1.3. The source patches are in src/ ("picopadii patch"). The rest is
-# rp-pio-usb-host 0.1.0 from crates.io.
+# picopadii patch (2026-11-06): the embassy crates have no `defmt`
+# feature here (the code has no defmt; with it, embassy's asserts would
+# lose the file and the line in the crash record).
+#
+# picopadii patch (2026-12-11; pad-rp/Cargo.toml, [patch.crates-io]):
+# the port to embassy git main. embassy-sync 0.9 (was 0.8),
+# embassy-usb-driver 0.3 (was 0.2.2), pio 0.4 (was 0.3; embassy-rp
+# main's `load_program` takes a pio 0.4 `Program`). No `fixed` and no
+# `rp-pac`: embassy-rp main has no `fixed` (the PIO clock divider is a
+# u32, `clock_divider_x256`), and the code uses embassy-rp's PAC
+# (`unstable-pac`), so that one PAC is in the build. Until 2026-12-11
+# `fixed` was "1.28" (was "1.31.0"), because fixed 1.31 needs az 1.3 and
+# embedded-graphics 0.8.2 needs az ~1.2. Cargo.toml.orig is the file of
+# 0.1.0 from crates.io, with no change.
 
 [package]
 edition = "2024"
@@ -38,18 +46,9 @@ features = ["rp2040"]
 default-target = "thumbv6m-none-eabi"
 
 [features]
-rp2040 = [
-    "embassy-rp/rp2040",
-    "rp-pac/rp2040",
-]
-rp235xa = [
-    "embassy-rp/rp235xa",
-    "rp-pac/rp235x",
-]
-rp235xb = [
-    "embassy-rp/rp235xb",
-    "rp-pac/rp235x",
-]
+rp2040 = ["embassy-rp/rp2040"]
+rp235xa = ["embassy-rp/rp235xa"]
+rp235xb = ["embassy-rp/rp235xb"]
 
 [lib]
 name = "rp_pio_usb_host"
@@ -63,23 +62,17 @@ version = "0.10.0"
 features = [
     "time-driver",
     "critical-section-impl",
+    "unstable-pac",
 ]
 
 [dependencies.embassy-sync]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies.embassy-time]
 version = "0.5.1"
 
 [dependencies.embassy-usb-driver]
-version = "0.2.2"
-
-[dependencies.fixed]
-version = "1.31.0"
-
-[dependencies.pio]
 version = "0.3.0"
 
-[dependencies.rp-pac]
-version = "7.0.0"
-default-features = false
+[dependencies.pio]
+version = "0.4.0"

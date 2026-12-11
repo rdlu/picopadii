@@ -73,7 +73,20 @@ SECTIONS {
         *(.text._R*TaskStorage*___inject_task_task*)
         *(.text._R*6pad_rp4mode*4Mode6encode*)
         *(.text._R*6pad_rp7measure3imp*6Timing*)
-        *(.text._R*6pad_rp7capture6driver*EndpointIn*5write*)
+        *(.text._R*6pad_rp7capture6driver*EndpointIn*14write_transfer*)
+        /* embassy-rp's IN transfer (git main, 2026-12-11): the arm of a
+           packet, the data PID, and the transfer state that
+           USBCTRL_IRQ moves on after each packet. Not the double-buffer
+           code: no endpoint of the pad has two buffers. */
+        *(.text._R*10embassy_rp3usb6device*EndpointIn14write_transfer*)
+        *(.text._R*10embassy_rp3usb6device*6InXfer7service*)
+        *(.text._R*10embassy_rp3usb6device*7OutXfer7service*)
+        *(.text._R*10embassy_rp3usb6device*11InXferGuard*)
+        *(.text._R*10embassy_rp3usb6device16arm_ep_in_buffer*)
+        *(.text._R*10embassy_rp3usb6device17arm_ep_out_buffer*)
+        *(.text._R*10embassy_rp3usb6device10ep_control*)
+        *(.text._R*10embassy_rp3usb6device11next_in_pid*)
+        *(.text._R*10embassy_rp3usb6device12mark_stalled*)
         *(.text._R*10padii_core8pipeline*)
         *(.text._R*10padii_core5merge*)
         *(.text._R*10padii_core6macros*)
@@ -105,7 +118,11 @@ SECTIONS {
         *(.text._R*10embassy_rp11time_driver*)
         *(.text._R*10embassy_rp21critical_section_impl*)
         *(.text._critical_section_1_0_*)
-        *(.text._R*12embassy_sync9waitqueue12atomic_waker*)
+        /* embassy-sync 0.9: the waker of the USB interrupt
+           (`AtomicWaker` until 2026-12-11), and the lock of a blocking
+           mutex, which now has its own flag and is not inlined. */
+        *(.text._R*12embassy_sync9waitqueue22critical_section_waker*)
+        *(.text._R*12embassy_sync14blocking_mutex3raw*23CriticalSectionRawMutex*)
         *(.text._R*12embassy_sync6signal*)
         *(.text.TIMER_IRQ_0)
         *(.text.USBCTRL_IRQ)
@@ -120,7 +137,12 @@ SECTIONS {
         *(.text._R*TaskStorage*6pad_rp9host_port10___run_task*)
         *(.text._R*6pad_rp9host_port5clock14watch_executor*)
         *(.text._R*6pad_rp11host_switch*10SwitchHost5input*)
-        *(.text._R*15embassy_usb_host*13BusController*21wait_for_device_event*)
+        *(.text._R*6pad_rp10core1_lock*)
+        /* Not here: `BusController::wait_for_device_event`. Its pattern
+           from 2026-11-12 named the crate with 15 letters
+           (`embassy_usb_host` has 16) and never matched. The host-port
+           rounds passed with it in the flash, and in RAM it takes 2.4 KB
+           from core 0's stack (2026-12-11). */
         /* Core 1's LED frame (2026-11-12, host-port gate 2): the input
            from the snapshot and the composer, and the colour and motion
            functions it calls. Not the task's poll (the config apply, the

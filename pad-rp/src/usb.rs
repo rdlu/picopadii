@@ -165,17 +165,27 @@ fn add_interface(
             let addr = Some(EndpointAddress::from_parts(index, Direction::In));
             ep_in.get_or_insert(match e.kind {
                 EndpointKind::Interrupt => alt.endpoint_interrupt_in(addr, mps, interval),
-                EndpointKind::Bulk => alt.endpoint_bulk_in(addr, mps),
+                EndpointKind::Bulk => alt.endpoint_bulk_in(addr, bulk(mps)),
             });
         } else {
             let addr = Some(EndpointAddress::from_parts(index, Direction::Out));
             ep_out.get_or_insert(match e.kind {
                 EndpointKind::Interrupt => alt.endpoint_interrupt_out(addr, mps, interval),
-                EndpointKind::Bulk => alt.endpoint_bulk_out(addr, mps),
+                EndpointKind::Bulk => alt.endpoint_bulk_out(addr, bulk(mps)),
             });
         }
     }
     (ep_in, ep_out)
+}
+
+/// The options of a bulk endpoint of `mps` bytes (embassy-usb 0.7): one
+/// buffer, as the interrupt endpoints. embassy-usb panics at the build
+/// for a full-speed size that is not 8, 16, 32 or 64; every bulk
+/// endpoint of the identities is 64 bytes.
+fn bulk(mps: u16) -> embassy_usb::EndpointOptions {
+    let mut options = embassy_usb::EndpointOptions::new();
+    options.max_packet_size = Some(mps);
+    options
 }
 
 /// The endpoint number of the reports: IN 1 (0x81) in every identity
@@ -192,6 +202,15 @@ pub fn in_enabled() -> bool {
 /// has no call for this; the bit is the one its `write` waits on.
 pub fn in_free() -> bool {
     !embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().available(0)
+}
+
+/// The host halted the report IN endpoint (`SET_FEATURE(ENDPOINT_HALT)`).
+/// The driver's `write_transfer` waits while the endpoint is halted
+/// (embassy-rp git main, 2026-12), so the input loop does not write then:
+/// nothing blocks the 1 ms pass. The bit is the one that the write waits
+/// on.
+pub fn in_halted() -> bool {
+    embassy_rp::pac::USB_DPRAM.ep_in_buffer_control(REPORT_IN).read().stall()
 }
 
 /// What [`revoke_in`] found.
@@ -498,7 +517,7 @@ impl embassy_usb::Handler for Requests {
                 _ => None,
             },
             (RequestType::Class, GET_REPORT) if high == REPORT_INPUT => {
-                let (report, len) = LAST_REPORT.lock(core::cell::Cell::get);
+                let (report, len) = LAST_REPORT.lock(|r| r.get());
                 buf.get_mut(..len)?.copy_from_slice(&report[..len]);
                 Some(len)
             }

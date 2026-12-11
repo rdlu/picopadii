@@ -225,7 +225,7 @@ impl State {
 }
 
 #[embassy_executor::task]
-pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode) {
+pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, Grb>, mode: Mode) {
     let st = STATE.init_with(|| {
         let layout = Layout::new(&board::MODEL);
         let look = Look {
@@ -264,7 +264,7 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
         if shown.dark {
             if !dark {
                 stall::LIGHTS.at(stall::lights::WRITE, 1);
-                ws.write(&[RGB8::default(); LED_COUNT]).await;
+                ws.write_slice(&[RGB8::default(); LED_COUNT]).await;
                 dark = true;
             }
             stall::LIGHTS.at(stall::lights::WAIT, 1);
@@ -281,7 +281,9 @@ pub async fn run(mut ws: PioWs2812<'static, PIO1, 0, LED_COUNT, Grb>, mode: Mode
             *o = RGB8::new(c.r, c.g, c.b);
         }
         stall::LIGHTS.at(stall::lights::WRITE, 0);
-        ws.write(&out).await;
+        // One DMA transfer for the chain (`write_slice`; the smart-leds
+        // trait's `write` pushes each LED alone).
+        ws.write_slice(&out).await;
         let every = if fast { TURBO_FRAME_MS } else { FRAME_MS };
         next += Duration::from_millis(every);
         let now = Instant::now();

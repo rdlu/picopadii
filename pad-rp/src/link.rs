@@ -88,7 +88,7 @@ static DOWN: Mutex<CriticalSectionRawMutex, RefCell<channel::DownActions>> =
 /// Fn press before `SystemLayer`).
 pub fn take_edges() {
     while let Some(e) = EDGES.lock(|q| q.borrow_mut().pop_front()) {
-        let actions = ACTIONS.lock(Cell::get);
+        let actions = ACTIONS.lock(|a| a.get());
         // `queued_us` ends here: the edge is taken, its events are
         // encoded next (design §8.10). The low 32 bits, as `time_us`.
         #[allow(clippy::cast_possible_truncation, reason = "a 32-bit µs clock, as RawEdge::time_us")]
@@ -121,7 +121,8 @@ pub async fn vendor_out(mut ep: crate::usb::EpOut) {
     let mut frame = [0u8; MAX_FRAME_LEN];
     loop {
         ep.wait_enabled().await;
-        let n = match ep.read(&mut packet).await {
+        // One packet for each read: the buffer is one packet long.
+        let n = match ep.read_transfer(&mut packet).await {
             Ok(n) => n,
             Err(_) => {
                 r.reset();
@@ -154,8 +155,10 @@ pub async fn vendor_in(mut ep: crate::usb::EpIn) {
             IN_WAKE.wait().await;
             continue;
         };
+        // One packet for each write, and no zero-length packet added: the
+        // frame's end is Packets' (a short or empty last packet).
         for p in Packets::new(&frame[..n]) {
-            if ep.write(p).await.is_err() {
+            if ep.write_transfer(p, false).await.is_err() {
                 break;
             }
         }
