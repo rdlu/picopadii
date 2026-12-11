@@ -5,6 +5,8 @@ first pads are the Haute42 COSMOX models (S16 first). The configuration
 tool is [gamepadii](https://github.com/rdlu/gamepadii); there is no web
 UI in the firmware.
 
+![The Haute42 S16 with picopadii, connected to a PC](docs/guide/images/photos/s16-on-desk.jpg)
+
 - **Download:** the UF2 file for the S16 is in the
   [GitHub releases](https://github.com/rdlu/picopadii/releases). The
   notes of each release are in [docs/releases.md](docs/releases.md).
@@ -14,6 +16,30 @@ UI in the firmware.
   [decisions](docs/decisions.md), the [roadmap](docs/roadmap.md) and the
   [glossary](docs/design/glossary.md). Commands are mise tasks: `mise
   tasks`. `mise run docs` serves the site on your computer.
+
+## The screen and the lights
+
+The pad's OLED (128 × 64 pixels) shows the profile, the keys, the mode
+and the last inputs. The [OLED guide](docs/guide/oled.md) tells more.
+
+![The main screen on the pad: P2 SilkSong, XIn++, SOCD:L, DPAD and LED 20%](docs/guide/images/photos/s16-oled-main-screen.jpg)
+
+The same screens, from `tools/screen-preview`:
+
+| The main screen | The menu | The quick settings |
+|---|---|---|
+| ![The main screen](docs/guide/images/oled/normal.png) | ![The menu list](docs/guide/images/oled/menu-list.png) | ![The quick settings layer](docs/guide/images/oled/layer-keys.png) |
+| **The zen screen** | **The LEDs page** | **The Profiles page** |
+| ![The zen screen](docs/guide/images/oled/zen.png) | ![The LEDs page of the menu](docs/guide/images/oled/menu-leds.png) | ![The Profiles page of the menu](docs/guide/images/oled/menu-profiles.png) |
+
+Eight themes, each with its own bitmap fonts:
+
+![The 8 themes: Mac, DOS, Unix, Modern A, Modern B, Commodore, Tiny8, Arcade](docs/guide/images/oled/themes.png)
+
+The LEDs under the keys show the effect, the key colours and the rumble
+of the game ([the LEDs guide](docs/guide/leds.md)):
+
+![The LEDs under the keys, and the main screen at the left](docs/guide/images/photos/s16-oled-and-leds.jpg)
 
 ## Rules for implementers
 

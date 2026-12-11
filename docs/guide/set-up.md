@@ -10,9 +10,7 @@ to update the firmware.
 
 Is picopadii not on the pad yet? Then [install it](install.md) first.
 
-{{< callout type="info" >}}
-Photo: to come. The owner adds a photo of the Haute42 S16 here.
-{{< /callout >}}
+![The Haute42 S16 with picopadii, connected to a PC by its USB cable](images/photos/s16-on-desk.jpg)
 
 ## The first plug-in
 
@@ -57,6 +55,8 @@ The pad needs no program on the computer and no driver. The
 | The screen (OLED) | 128 × 64 pixels. It shows the profile, the keys, the mode and the last inputs. See [the OLED screens](oled.md). |
 | The LEDs | One LED under each large key. See [the LEDs](leds.md). |
 | The USB port | The pad gets its power and its data through the USB cable. It has no battery. |
+
+![The S16 from the front: the screen at the left, the 16 large keys, and the 5 small keys in the top row](images/photos/s16-keys.jpg)
 
 ## The names of the keys
 

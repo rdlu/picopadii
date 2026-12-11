@@ -38,14 +38,21 @@ hero:
 {{< hextra/hero-button text="Developers" link="/developers/" >}}
 </div>
 
+<div class="hx:mt-10"></div>
+
+<div class="content">
+
+![The Haute42 S16 with picopadii, connected to a PC](guide/images/photos/s16-on-desk.jpg)
+
+</div>
+
 <div class="hx:mt-6"></div>
 
 <div class="content pp-status">
 
-**Status (2026-11-05):** M0 to M4 are done (M4 on 2026-11-04). M5, the
-documentation, is in work: the Guide, Advanced and Developers pages are
-written, and the owner's read of them is next. See the
-[roadmap](roadmap.md) and the [M5 plan](m5-plan.md).
+**Status (2026-12-11):** the latest release is
+[2026.50](releases.md#202650). The Haute42 S16 runs picopadii every
+day. The [roadmap](roadmap.md) gives the state of each milestone.
 
 </div>
 

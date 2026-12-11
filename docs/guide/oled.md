@@ -19,6 +19,11 @@ first.
 
 ![The main screen in the Modern B theme](images/oled/normal.png)
 
+On the pad, the screen is under the acrylic top, at the left of the
+keys. This photo shows profile 2 (`SilkSong`) in the XInput++ mode:
+
+![The main screen on the pad: P2 SilkSong, XIn++, SOCD:L, DPAD and LED 20%](images/photos/s16-oled-main-screen.jpg)
+
 | Part | What it shows |
 |---|---|
 | The top line | The profile number and name: `P1 Tekken`. With a [variant](variants.md), the variant's name takes turns with the profile's name; a long name scrolls. A floppy disk after it: some settings are unsaved. At the right end: `USB` when the host reads the pad, `no USB` when it does not. |

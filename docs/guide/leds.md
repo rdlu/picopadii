@@ -8,6 +8,8 @@ Each of the 16 large keys has an LED under it. The 5 small keys of the
 top row have no LED: <kbd>TURBO</kbd>, <kbd>A2</kbd>, <kbd>A1</kbd>
 (Home), <kbd>S1</kbd> and <kbd>S2</kbd>.
 
+![The LEDs under the keys, and the main screen at the left](images/photos/s16-oled-and-leds.jpg)
+
 The LEDs have three settings: the **effect** (how the lights move), the
 **colours** (which colours they use), and the **brightness**. Any effect
 works with any colours.

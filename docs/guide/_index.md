@@ -7,6 +7,8 @@ cascade:
 description: "The guide for players: set up the pad, select a mode for your console or PC, and use the menu, the profiles and the lights."
 ---
 
+![The Haute42 S16 with picopadii](images/photos/s16-keys.jpg)
+
 The guide is for players. It tells you how to use the pad with its keys,
 its menu and its screen. You need no program on the computer. A
 configuration program, gamepadii, is an option: the guide does not need it.
